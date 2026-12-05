@@ -87,6 +87,11 @@ public final class MemberRpcReplies {
             }
 
             @Override
+            public String localCertificateFingerprint() {
+                return carrier.localCertificateFingerprint();
+            }
+
+            @Override
             public void close() {
                 carrier.close();
             }

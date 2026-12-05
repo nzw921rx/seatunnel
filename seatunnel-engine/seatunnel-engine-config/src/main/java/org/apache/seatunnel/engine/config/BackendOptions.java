@@ -56,22 +56,14 @@ public interface BackendOptions {
         return false;
     }
 
-    /**
-     * Returns the transport identifier to use when {@code rpc.transport} is omitted. A cluster that
-     * supplies its own channel uses its cluster identifier. An independent cluster can name an
-     * installed transport or return {@code null} to require an explicit selection.
-     */
+    /** The RPC service used when no separate transport is selected. */
     default String defaultRpcTransport() {
-        return usesNativeMemberServices() ? identifier() : null;
+        return usesNativeMemberServices() ? identifier() : "grpc";
     }
 
-    /**
-     * Returns the control-state store identifier to use when {@code store.backend} is omitted. A
-     * cluster that supplies its own store uses its cluster identifier. An independent cluster can
-     * name an installed store or return {@code null} to require an explicit selection.
-     */
+    /** The control-state provider used when the deployment omits its selection. */
     default String defaultStoreBackend() {
-        return usesNativeMemberServices() ? identifier() : null;
+        return usesNativeMemberServices() ? identifier() : "rocksdb";
     }
 
     /**

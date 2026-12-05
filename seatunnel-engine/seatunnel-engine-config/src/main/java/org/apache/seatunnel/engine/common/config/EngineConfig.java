@@ -107,6 +107,9 @@ public class EngineConfig {
 
     private int rpcPort;
     private int rpcRequestTimeoutMillis = 60_000;
+    private String rpcCertificateChain;
+    private String rpcPrivateKey;
+    private String rpcTrustBundle;
 
     private String rpcTransport;
     @ToString.Exclude private Map<String, String> rpcOptions = Collections.emptyMap();
@@ -150,11 +153,7 @@ public class EngineConfig {
 
     private static void validateService(
             String service, String selected, String expected, BackendOptions cluster) {
-        if (selected == null || selected.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Cluster backend " + cluster.identifier() + " requires an explicit " + service);
-        }
-        if ((cluster.usesNativeMemberServices() && !Objects.equals(expected, selected))
+        if ((cluster.usesNativeMemberServices() && !expected.equals(selected))
                 || (!cluster.usesNativeMemberServices()
                         && BackendOptions.isNativeService(selected))) {
             throw new IllegalArgumentException(
@@ -174,8 +173,8 @@ public class EngineConfig {
             throw new IllegalArgumentException(
                     "RPC port must be in [0, 65535] and request-timeout-millis must be positive");
         }
-        validateService("rpc.transport", getRpcTransport(), cluster.defaultRpcTransport(), cluster);
-        validateService("store.backend", getStoreBackend(), cluster.defaultStoreBackend(), cluster);
+        validateService("RPC", getRpcTransport(), cluster.defaultRpcTransport(), cluster);
+        validateService("state store", getStoreBackend(), cluster.defaultStoreBackend(), cluster);
         if (cluster.usesNativeMemberServices()
                 && (!storeOptions.isEmpty() || !rpcOptions.isEmpty())) {
             throw new IllegalArgumentException(

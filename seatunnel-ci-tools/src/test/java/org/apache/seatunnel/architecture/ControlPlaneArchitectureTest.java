@@ -48,7 +48,6 @@ class ControlPlaneArchitectureTest {
         Path engine = root.resolve("seatunnel-engine");
         Path control = engine.resolve("seatunnel-engine-control-plane");
         Path rpc = engine.resolve("seatunnel-engine-rpc");
-        Path gateways = rpc.resolve("seatunnel-engine-rpc-core");
         Path stores = engine.resolve("seatunnel-engine-store-backends");
         Path storeApi = stores.resolve("seatunnel-engine-store-api");
         List<Path> independentModules =
@@ -65,11 +64,7 @@ class ControlPlaneArchitectureTest {
         implementations.addAll(backendModules(stores));
         implementations.remove(storeApi);
         implementations.add(engine.resolve("seatunnel-engine-hazelcast-compat"));
-        Set<String> clusterAndStoreTypes = declaredTypes(implementations);
-        List<Path> transports = backendModules(rpc);
-        transports.removeAll(independentModules);
-        transports.remove(gateways);
-        Set<String> transportTypes = declaredTypes(transports);
+        Set<String> backendTypes = declaredTypes(implementations);
         List<Path> hazelcastModules =
                 implementations.stream()
                         .filter(module -> module.getFileName().toString().contains("hazelcast"))
@@ -85,8 +80,11 @@ class ControlPlaneArchitectureTest {
                                             && name.contains(".hazelcast."))
                                     || hazelcastTypes.contains(name);
                         });
+        Path grpc = rpc.resolve("seatunnel-engine-rpc-grpc");
+        Set<String> grpcTypes = declaredTypes(Arrays.asList(grpc));
         Path planner = engine.resolve("seatunnel-engine-planner");
         Path runtime = engine.resolve("seatunnel-engine-runtime");
+        Path gateways = rpc.resolve("seatunnel-engine-rpc-core");
         Set<String> upperTypes =
                 declaredTypes(
                         Arrays.asList(
@@ -95,10 +93,24 @@ class ControlPlaneArchitectureTest {
                                 gateways,
                                 root.resolve("seatunnel-core/seatunnel-starter")));
         DescribedPredicate<JavaClass> clusterOrStore =
-                hazelcast.or(
-                        providedBy("a concrete cluster or store backend", clusterAndStoreTypes));
-        DescribedPredicate<JavaClass> backend =
-                clusterOrStore.or(providedBy("a concrete RPC transport", transportTypes));
+                DescribedPredicate.describe(
+                        "are provided by a cluster or storage backend, Hazelcast SDK or RocksDB JNI",
+                        target -> {
+                            String name = target.getBaseComponentType().getName();
+                            return hazelcast.test(target)
+                                    || name.startsWith("org.rocksdb.")
+                                    || backendTypes.contains(name);
+                        });
+        DescribedPredicate<JavaClass> grpcImplementation =
+                DescribedPredicate.describe(
+                        "are provided by the gRPC member transport or its SDK",
+                        target -> {
+                            String name = target.getBaseComponentType().getName();
+                            return name.startsWith("io.grpc.")
+                                    || name.startsWith("org.apache.seatunnel.shade.engine.grpc.")
+                                    || grpcTypes.contains(name);
+                        });
+        DescribedPredicate<JavaClass> backend = clusterOrStore.or(grpcImplementation);
         DescribedPredicate<JavaClass> consumer =
                 DescribedPredicate.describe(
                         "are provided by the planner, RPC implementation, runtime or assembly modules",
@@ -124,7 +136,7 @@ class ControlPlaneArchitectureTest {
                                                                         ? backend.or(consumer)
                                                                         : backend)));
         Stream<DynamicTest> backendRules =
-                Stream.concat(implementations.stream(), transports.stream())
+                implementations.stream()
                         .filter(module -> !hazelcastModules.contains(module))
                         .map(
                                 module ->
@@ -133,14 +145,14 @@ class ControlPlaneArchitectureTest {
                                                 () -> {
                                                     if (hasProductionSources(module)
                                                             || hasGeneratedClasses(module)) {
-                                                        checkProductionClasses(
-                                                                module,
-                                                                transports.contains(module)
-                                                                        ? clusterOrStore
-                                                                        : hazelcast);
+                                                        checkProductionClasses(module, hazelcast);
                                                     }
                                                 }));
-        return Stream.concat(coreRules, backendRules);
+        DynamicTest grpcRule =
+                DynamicTest.dynamicTest(
+                        grpc.getFileName().toString(),
+                        () -> checkProductionClasses(grpc, clusterOrStore));
+        return Stream.concat(coreRules, Stream.concat(Stream.of(grpcRule), backendRules));
     }
 
     @Test
@@ -165,12 +177,6 @@ class ControlPlaneArchitectureTest {
                     .resideInAPackage("com.hazelcast.internal.metrics..")
                     .check(adapters);
         }
-    }
-
-    private static DescribedPredicate<JavaClass> providedBy(String description, Set<String> types) {
-        return DescribedPredicate.describe(
-                "are provided by " + description,
-                target -> types.contains(target.getBaseComponentType().getName()));
     }
 
     private static void checkProductionClasses(

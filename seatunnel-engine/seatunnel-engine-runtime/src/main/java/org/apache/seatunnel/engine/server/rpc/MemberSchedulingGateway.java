@@ -302,7 +302,8 @@ public final class MemberSchedulingGateway
                 WorkerResources worker = SchedulingProtocol.readWorker(in);
                 request.end();
                 MemberEndpoint reporter = Objects.requireNonNull(worker, "worker").endpoint();
-                MemberRpcCaller.require(reporter);
+                MemberRpcCaller.require(
+                        reporter, member.getClusterBackend().rpcCertificateFingerprint(reporter));
                 member.getCoordinatorService().getResourceManager().registerWorker(worker);
                 break;
             case RESERVE:
