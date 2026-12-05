@@ -30,6 +30,10 @@ In the future, SeaTunnel Engine will further optimize its functions to support f
 - Supports fault tolerance for jobs at the Pipeline level. Task failure only affects the Pipeline where it is located, and only the task under the Pipeline needs to be rolled back;
 - Support dynamic thread sharing to synchronize a large number of small data sets in real-time.
 
+### Maven compatibility
+
+[seatunnel-engine-maven-compat](seatunnel-engine-maven-compat/pom.xml) publishes relocation POMs for renamed 3.1.0 artifacts. It also publishes the `imap-storage-plugins` and `checkpoint-storage-plugins` parent POMs used by external storage plugins.
+
 ### Quick Start
 
 [Quick Start](../docs/en/getting-started/locally/quick-start-seatunnel-engine.md)
