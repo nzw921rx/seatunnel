@@ -23,7 +23,7 @@ SeaTunnel 3.1.0 配置继续启动 Hazelcast 后端。该后端负责成员管�
 
 与 3.1.0 混合运行的滚动升级全程使用 Hazelcast 后端，新旧版本均可担任 Coordinator 或 Worker。不支持跨选主后端滚动升级，两套独立的选主系统可能同时选出各自的 Coordinator。更换后端需要单独部署。
 
-新增的选主实现、gRPC 传输和 RocksDB 存储均为实验性组件，各自有独立测试。Kubernetes、etcd 和 Raft 的完整引擎后端有待后续实现，选择尚未就绪的后端会在启动时明确报错。独立后端的默认成员传输为 gRPC，默认控制面存储为 RocksDB。后续实现也可通过 `rpc.transport` 和 `store.backend` 选择其他已安装的独立服务，整个控制面使用同一个存储。两个服务各自的专用参数分别填写在 `rpc.options` 和 `store.options` 中，由选中的实现解释。
+新增的选主实现、gRPC 传输和 RocksDB 存储均为实验性组件，各自有独立测试。Kubernetes 和 etcd 的完整引擎后端有待后续实现，选择尚未就绪的后端会在启动时明确报错。独立后端的默认成员传输为 gRPC，默认控制面存储为 RocksDB。后续实现也可通过 `rpc.transport` 和 `store.backend` 选择其他已安装的独立服务，整个控制面使用同一个存储。两个服务各自的专用参数分别填写在 `rpc.options` 和 `store.options` 中，由选中的实现解释。
 
 升级后仍可通过原有 3.1.0 Maven 坐标加载 SDK、嵌入式服务和存储 SPI。Checkpoint 和 Savepoint 使用 `checkpoint.storage.type` 选定的插件。
 
