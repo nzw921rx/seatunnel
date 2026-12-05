@@ -48,6 +48,7 @@ class ControlPlaneArchitectureTest {
         Path engine = root.resolve("seatunnel-engine");
         Path control = engine.resolve("seatunnel-engine-control-plane");
         Path rpc = engine.resolve("seatunnel-engine-rpc");
+        Path gateways = rpc.resolve("seatunnel-engine-rpc-core");
         Path stores = engine.resolve("seatunnel-engine-store-backends");
         Path storeApi = stores.resolve("seatunnel-engine-store-api");
         List<Path> independentModules =
@@ -64,7 +65,11 @@ class ControlPlaneArchitectureTest {
         implementations.addAll(backendModules(stores));
         implementations.remove(storeApi);
         implementations.add(engine.resolve("seatunnel-engine-hazelcast-compat"));
-        Set<String> backendTypes = declaredTypes(implementations);
+        Set<String> clusterAndStoreTypes = declaredTypes(implementations);
+        List<Path> transports = backendModules(rpc);
+        transports.removeAll(independentModules);
+        transports.remove(gateways);
+        Set<String> transportTypes = declaredTypes(transports);
         List<Path> hazelcastModules =
                 implementations.stream()
                         .filter(module -> module.getFileName().toString().contains("hazelcast"))
@@ -80,11 +85,8 @@ class ControlPlaneArchitectureTest {
                                             && name.contains(".hazelcast."))
                                     || hazelcastTypes.contains(name);
                         });
-        Path grpc = rpc.resolve("seatunnel-engine-rpc-grpc");
-        Set<String> grpcTypes = declaredTypes(Arrays.asList(grpc));
         Path planner = engine.resolve("seatunnel-engine-planner");
         Path runtime = engine.resolve("seatunnel-engine-runtime");
-        Path gateways = rpc.resolve("seatunnel-engine-rpc-core");
         Set<String> upperTypes =
                 declaredTypes(
                         Arrays.asList(
@@ -93,24 +95,18 @@ class ControlPlaneArchitectureTest {
                                 gateways,
                                 root.resolve("seatunnel-core/seatunnel-starter")));
         DescribedPredicate<JavaClass> clusterOrStore =
-                DescribedPredicate.describe(
-                        "are provided by a cluster or storage backend, Hazelcast SDK or RocksDB JNI",
-                        target -> {
-                            String name = target.getBaseComponentType().getName();
-                            return hazelcast.test(target)
-                                    || name.startsWith("org.rocksdb.")
-                                    || backendTypes.contains(name);
-                        });
-        DescribedPredicate<JavaClass> grpcImplementation =
-                DescribedPredicate.describe(
-                        "are provided by the gRPC member transport or its SDK",
-                        target -> {
-                            String name = target.getBaseComponentType().getName();
-                            return name.startsWith("io.grpc.")
-                                    || name.startsWith("org.apache.seatunnel.shade.engine.grpc.")
-                                    || grpcTypes.contains(name);
-                        });
-        DescribedPredicate<JavaClass> backend = clusterOrStore.or(grpcImplementation);
+                hazelcast.or(
+                        providedBy(
+                                "a concrete cluster or store backend",
+                                clusterAndStoreTypes,
+                                "org.rocksdb."));
+        DescribedPredicate<JavaClass> backend =
+                clusterOrStore.or(
+                        providedBy(
+                                "a concrete RPC transport",
+                                transportTypes,
+                                "io.grpc.",
+                                "org.apache.seatunnel.shade.engine.grpc."));
         DescribedPredicate<JavaClass> consumer =
                 DescribedPredicate.describe(
                         "are provided by the planner, RPC implementation, runtime or assembly modules",
@@ -136,23 +132,19 @@ class ControlPlaneArchitectureTest {
                                                                         ? backend.or(consumer)
                                                                         : backend)));
         Stream<DynamicTest> backendRules =
-                implementations.stream()
+                Stream.concat(implementations.stream(), transports.stream())
                         .filter(module -> !hazelcastModules.contains(module))
                         .map(
                                 module ->
                                         DynamicTest.dynamicTest(
                                                 module.getFileName().toString(),
-                                                () -> {
-                                                    if (hasProductionSources(module)
-                                                            || hasGeneratedClasses(module)) {
-                                                        checkProductionClasses(module, hazelcast);
-                                                    }
-                                                }));
-        DynamicTest grpcRule =
-                DynamicTest.dynamicTest(
-                        grpc.getFileName().toString(),
-                        () -> checkProductionClasses(grpc, clusterOrStore));
-        return Stream.concat(coreRules, Stream.concat(Stream.of(grpcRule), backendRules));
+                                                () ->
+                                                        checkProductionClasses(
+                                                                module,
+                                                                transports.contains(module)
+                                                                        ? clusterOrStore
+                                                                        : hazelcast)));
+        return Stream.concat(coreRules, backendRules);
     }
 
     @Test
@@ -179,14 +171,22 @@ class ControlPlaneArchitectureTest {
         }
     }
 
-    private static void checkProductionClasses(
-            Path module, DescribedPredicate<JavaClass> forbidden) {
-        Path classes = module.resolve("target/classes");
-        assertTrue(
-                Files.isDirectory(classes),
-                () -> "Missing compiled production classes: " + classes);
-        JavaClasses production = new ClassFileImporter().importPath(classes);
-        assertTrue(production.iterator().hasNext(), () -> "No production classes in " + classes);
+    private static DescribedPredicate<JavaClass> providedBy(
+            String description, Set<String> types, String... sdkPackages) {
+        return DescribedPredicate.describe(
+                "are provided by " + description,
+                target -> {
+                    String name = target.getBaseComponentType().getName();
+                    return types.contains(name)
+                            || Arrays.stream(sdkPackages).anyMatch(name::startsWith);
+                });
+    }
+
+    private static void checkProductionClasses(Path module, DescribedPredicate<JavaClass> forbidden)
+            throws IOException {
+        JavaClasses production =
+                new ClassFileImporter()
+                        .importPaths(compiledClassFiles(module.resolve("target/classes")));
         noClasses()
                 .should()
                 .dependOnClassesThat(forbidden)
@@ -201,27 +201,22 @@ class ControlPlaneArchitectureTest {
         }
     }
 
-    /** A dependency-only backend is still checked if a generator emits production bytecode. */
-    private static boolean hasGeneratedClasses(Path module) throws IOException {
-        Path classes = module.resolve("target/classes");
-        if (!Files.isDirectory(classes)) {
-            return false;
-        }
-        try (Stream<Path> files = Files.walk(classes)) {
-            return files.anyMatch(path -> path.toString().endsWith(".class"));
-        }
-    }
-
-    private static boolean hasProductionSources(Path module) throws IOException {
-        Path sources = module.resolve("src/main/java");
-        if (!Files.isDirectory(sources)) {
-            return false;
-        }
-        try (Stream<Path> files = Files.walk(sources)) {
-            return files.anyMatch(
-                    path ->
-                            path.toString().endsWith(".java")
-                                    && !path.endsWith("package-info.java"));
+    private static List<Path> compiledClassFiles(Path output) throws IOException {
+        assertTrue(
+                Files.isDirectory(output), () -> "Missing compiled production classes: " + output);
+        try (Stream<Path> files = Files.walk(output)) {
+            List<Path> classes =
+                    files.filter(Files::isRegularFile)
+                            .filter(path -> path.toString().endsWith(".class"))
+                            .collect(Collectors.toList());
+            assertTrue(
+                    classes.stream()
+                            .anyMatch(
+                                    path ->
+                                            !path.endsWith("package-info.class")
+                                                    && !path.endsWith("module-info.class")),
+                    () -> "No production classes in " + output);
+            return classes;
         }
     }
 
@@ -234,25 +229,12 @@ class ControlPlaneArchitectureTest {
             assertTrue(
                     Files.isRegularFile(module.resolve("pom.xml")),
                     () -> "Missing Maven module: " + module);
-            if (!hasProductionSources(module)) {
-                continue;
-            }
             Path output = module.resolve("target/classes");
-            assertTrue(
-                    Files.isDirectory(output),
-                    () -> "Missing compiled production classes: " + output);
-            try (Stream<Path> files = Files.walk(output)) {
-                Set<String> owned =
-                        files.filter(path -> path.toString().endsWith(".class"))
-                                .map(output::relativize)
-                                .map(Path::toString)
-                                .map(
-                                        name ->
-                                                name.substring(0, name.length() - ".class".length())
-                                                        .replace(File.separatorChar, '.'))
-                                .collect(Collectors.toSet());
-                assertTrue(!owned.isEmpty(), () -> "No production classes in " + output);
-                names.addAll(owned);
+            for (Path file : compiledClassFiles(output)) {
+                String name = output.relativize(file).toString();
+                names.add(
+                        name.substring(0, name.length() - ".class".length())
+                                .replace(File.separatorChar, '.'));
             }
         }
         return names;
