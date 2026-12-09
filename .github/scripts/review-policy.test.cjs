@@ -46,6 +46,10 @@ function fixture(config = {}) {
     paginate: async (method, args) => (await method(args)).data,
     graphql: async (_query, args) => {
       assert.equal(args.branch, 'dev');
+      if (_query.includes('mergeQueue(')) {
+        const entries = { nodes: config.queue ?? [], pageInfo: { hasNextPage: false } };
+        return { repository: { mergeQueue: { entries } } };
+      }
       cursors.push(args.cursor);
       const nodes = [...pulls.values()]
         .filter(pull => pull.state === 'open' && pull.base.ref === 'dev')
@@ -56,6 +60,14 @@ function fixture(config = {}) {
       return { repository: { pullRequests: page } };
     },
     rest: {
+      actions: {
+        listWorkflowRuns: async ({ event, workflow_id, head_sha }) => {
+          assert.equal(event, 'merge_group');
+          assert.equal(workflow_id, 'merge_queue.yml');
+          assert.ok(config.queue.some(entry => entry.headCommit?.oid === head_sha));
+          return { data: { workflow_runs: config.builds ?? [{ conclusion: 'success' }] } };
+        },
+      },
       pulls: {
         get: async ({ pull_number }) => ({ data: pulls.get(pull_number) }),
         listFiles: async ({ pull_number }) => ({ data: config.files?.[pull_number] ?? [engineFile] }),
@@ -322,9 +334,75 @@ test('report a roster or status API failure without leaving a pending commit sta
     [['error', runUrl], ['success', runUrl], ['error', runUrl]]);
 });
 
-test('keep the review policy advisory and keep edits off the shared Build signal', () => {
+function queueEntry(position, number, headRefOid, sha) {
+  return { position, pullRequest: { number, headRefOid }, headCommit: sha ? { oid: sha } : null };
+}
+
+test('route a completed dev queue build to its synthetic SHA', async () => {
+  const { github } = fixture();
+  const run = { event: 'merge_group', path: '.github/workflows/merge_queue.yml', conclusion: 'success',
+    head_branch: 'gh-readonly-queue/dev/pr-43-example', head_sha: previous };
+  const targets = (overrides = {}) => policy.resolveTargets(github, {
+    ...context, payload: { action: 'completed', workflow_run: { ...run, ...overrides } },
+  });
+  assert.deepEqual(await targets(), [{ sha: previous, group: true }]);
+  assert.deepEqual(await targets({ head_branch: 'gh-readonly-queue/release/pr-43-example' }), []);
+  assert.deepEqual(await targets({ path: '.github/workflows/other.yml' }), []);
+  assert.deepEqual(await targets({ conclusion: 'cancelled' }), []);
+});
+
+test('a review refresh cannot turn a still-building queue entry green', async () => {
+  const group = 'd'.repeat(40);
+  const { github, writes } = fixture({
+    queue: [queueEntry(1, 42, head, group)], builds: [{ conclusion: null }], reviews: { 42: [review(2), review(3)] },
+  });
+  await policy.evaluate(github, context, group, committers, true);
+  await policy.evaluate(github, { ...context, payload: { workflow_run: { event: 'merge_group', conclusion: 'success' } } },
+    group, committers, true);
+  assert.deepEqual(writes.map(status => status.state), ['pending', 'success']);
+});
+
+test('refresh cumulative queue entries after a review and count approvals on each PR head', async () => {
+  const firstGroup = 'd'.repeat(40);
+  const secondGroup = 'e'.repeat(40);
+  const reviews = { 42: [review(2), review(3)], 43: [review(2, 'APPROVED', previous)] };
+  const queue = [queueEntry(2, 43, previous, secondGroup), queueEntry(1, 42, head, firstGroup),
+    queueEntry(3, 44, 'f'.repeat(40), null)];
+  const { github, writes, pulls } = fixture({ queue, reviews });
+  pulls.set(43, { ...pull, number: 43, head: { sha: previous } });
+  const refresh = number => policy.resolveTargets(github, {
+    ...context, eventName: 'workflow_dispatch', payload: { inputs: { pull_request: String(number) } },
+  });
+  assert.deepEqual(await refresh(42), [
+    { sha: head, group: false }, { sha: firstGroup, group: true }, { sha: secondGroup, group: true },
+  ]);
+  assert.deepEqual(await refresh(43), [{ sha: previous, group: false }, { sha: secondGroup, group: true }]);
+
+  await policy.evaluate(github, context, firstGroup, committers, true);
+  await policy.evaluate(github, context, secondGroup, committers, true);
+  reviews[43].push(review(3, 'APPROVED', previous));
+  await policy.evaluate(github, context, secondGroup, committers, true);
+  reviews[42].push(review(2, 'DISMISSED'));
+  await policy.evaluate(github, context, secondGroup, committers, true);
+  assert.deepEqual(writes.map(({ sha, state }) => [sha, state]), [
+    [firstGroup, 'success'], [secondGroup, 'failure'], [secondGroup, 'success'], [secondGroup, 'failure'],
+  ]);
+  assert.match(writes.at(-1).description, /PR #42: 1\/2/);
+});
+
+test('fail closed if a merge group is replaced during review evaluation', async () => {
+  const group = 'd'.repeat(40);
+  const queue = [queueEntry(1, 42, head, group)];
+  const { github, writes } = fixture({ queue, reviews: { 42: [review(2), review(3)] },
+    onReadReviews() { queue[0] = queueEntry(1, 42, head, 'f'.repeat(40)); },
+  });
+  await assert.rejects(policy.evaluate(github, context, group, committers, true), /No active dev merge group/);
+  assert.deepEqual(writes.map(({ sha, state }) => [sha, state]), [[group, 'error']]);
+});
+
+test('require the Actions review status and keep edits off the shared Build signal', () => {
   const root = path.join(__dirname, '..', '..');
-  assert.doesNotMatch(readFileSync(path.join(root, '.asf.yaml'), 'utf8'), /Review Policy|Core code reviews/);
+  assert.match(readFileSync(path.join(root, '.asf.yaml'), 'utf8'), /context: Review Policy\s+integration_id: 15368/);
   assert.match(readFileSync(path.join(root, '.github/workflows/pr-signal.yml'), 'utf8'),
     /types: \[opened, reopened, synchronize\]/);
 });

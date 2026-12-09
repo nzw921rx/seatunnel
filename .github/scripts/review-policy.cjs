@@ -194,7 +194,65 @@ async function pullNumbersAtHead(github, repo, head) {
   return [...numbers].sort((left, right) => left - right);
 }
 
-async function evaluate(github, context, head, loadCommitters) {
+// GitHub builds each queue entry on top of the unmerged entries ahead of it.
+// headCommit identifies the synthetic commit; pullRequest.headRefOid identifies the reviewed code.
+async function queueEntries(github, repo) {
+  const entries = [];
+  let cursor = null;
+  do {
+    const { repository } = await github.graphql(
+      `query($owner: String!, $repo: String!, $branch: String!, $cursor: String) {
+        repository(owner: $owner, name: $repo) {
+          mergeQueue(branch: $branch) {
+            entries(first: 100, after: $cursor) {
+              nodes { position headCommit { oid } pullRequest { number headRefOid } }
+              pageInfo { hasNextPage endCursor }
+            }
+          }
+        }
+      }`,
+      { ...repo, branch, cursor },
+    );
+    const page = repository.mergeQueue.entries;
+    entries.push(...page.nodes);
+    cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (cursor);
+  return entries.sort((a, b) => a.position - b.position);
+}
+
+async function resolveTargets(github, context) {
+  const { action, workflow_run: run } = context.payload;
+  if (run?.event === 'merge_group') {
+    return action === 'completed' && run.conclusion === 'success' && run.path === '.github/workflows/merge_queue.yml' &&
+      run.head_branch?.startsWith(`gh-readonly-queue/${branch}/`) && shaPattern.test(run.head_sha)
+      ? [{ sha: run.head_sha, group: true }] : [];
+  }
+  const heads = await resolveHeads(github, context);
+  const targets = heads.map(sha => ({ sha, group: false }));
+  if (heads.length > 0) {
+    const entries = await queueEntries(github, context.repo);
+    const first = entries.findIndex(entry => heads.includes(entry.pullRequest.headRefOid));
+    if (first >= 0) {
+      for (const entry of entries.slice(first)) {
+        if (entry.headCommit) targets.push({ sha: entry.headCommit.oid, group: true });
+      }
+    }
+  }
+  return targets;
+}
+
+async function membersAtTarget(github, repo, sha, group) {
+  if (!group) {
+    const numbers = await pullNumbersAtHead(github, repo, sha);
+    return numbers.map(number => ({ number, headRefOid: sha }));
+  }
+  const entries = await queueEntries(github, repo);
+  const last = entries.findIndex(entry => entry.headCommit?.oid === sha);
+  if (last < 0) throw new Error(`No active ${branch} merge group matches ${sha}.`);
+  return entries.slice(0, last + 1).map(entry => entry.pullRequest);
+}
+
+async function evaluate(github, context, head, loadCommitters, group = false) {
   const { repo, serverUrl, runId } = context;
   const targetUrl = `${serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${runId}`;
   const publish = (state, description) => github.rest.repos.createCommitStatus({
@@ -204,30 +262,43 @@ async function evaluate(github, context, head, loadCommitters) {
   const getCommitters = () => committers ??= loadCommitters();
 
   try {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const numbers = await pullNumbersAtHead(github, repo, head);
-      if (numbers.length === 0) {
+    // A review event can arrive while the group is still building. Keep the gate pending
+    // until the successful Merge Queue run triggers a fresh assessment of this exact SHA.
+    if (group && context.payload?.workflow_run?.event !== 'merge_group') {
+      const { data } = await github.rest.actions.listWorkflowRuns({
+        ...repo, workflow_id: 'merge_queue.yml', event: 'merge_group', head_sha: head, per_page: 1,
+      });
+      if (data.workflow_runs[0]?.conclusion !== 'success') {
+        await publish('pending', 'Waiting for the merge queue Build');
         return [];
       }
-      const pulls = await Promise.all(numbers.map(number => readPull(github, repo, number)));
-      if (pulls.some(pull => !isOpenOnDev(pull) || pull.head.sha !== head)) {
+    }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const members = await membersAtTarget(github, repo, head, group);
+      if (members.length === 0) {
+        return [];
+      }
+      const readMembers = () => Promise.all(members.map(({ number }) => readPull(github, repo, number)));
+      const atExpectedHead = (pull, index) => isOpenOnDev(pull) && pull.head.sha === members[index].headRefOid;
+      const pulls = await readMembers();
+      if (!pulls.every(atExpectedHead)) {
         continue;
       }
       const results = await Promise.all(pulls.map(pull => approvalResult(github, repo, pull, getCommitters)));
-      const fresh = await Promise.all(numbers.map(number => readPull(github, repo, number)));
-      const currentNumbers = await pullNumbersAtHead(github, repo, head);
-      if (numbers.length !== currentNumbers.length ||
-          numbers.some((number, index) => number !== currentNumbers[index]) ||
-          fresh.some((pull, index) => !isOpenOnDev(pull) || pull.head.sha !== head ||
+      const fresh = await readMembers();
+      const current = await membersAtTarget(github, repo, head, group);
+      if (members.length !== current.length ||
+          members.some((member, i) =>
+            member.number !== current[i].number || member.headRefOid !== current[i].headRefOid) ||
+          fresh.some((pull, index) => !atExpectedHead(pull, index) ||
             pull.base.sha !== pulls[index].base.sha || pull.changed_files !== pulls[index].changed_files)) {
         continue;
       }
 
-      // These are advisory head statuses. Never publish them to a merge-group commit.
       const result = results.find(result => result.state === 'error') ??
         results.find(result => result.state === 'failure') ??
         (results.length === 1 ? results[0] : {
-          state: 'success', description: 'All open dev PRs at this commit meet the review policy',
+          state: 'success', description: 'All PRs at this commit meet the review policy',
         });
       await publish(result.state, result.description);
       return results;
@@ -243,4 +314,4 @@ async function evaluate(github, context, head, loadCommitters) {
   }
 }
 
-module.exports = { approvalResult, currentApprovers, evaluate, readCommitters, resolveHeads, touchesProtectedPath };
+module.exports = { approvalResult, currentApprovers, evaluate, readCommitters, resolveHeads, resolveTargets, touchesProtectedPath };
