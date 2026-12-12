@@ -19,10 +19,8 @@ When a required check fails, times out, or the temporary commit conflicts with `
 1. Open the pull request and find the merge-queue removal event in the timeline.
 2. Follow the failed `Build` or **Details** link to the workflow run.
 3. If the timeline does not provide a run link, open **Actions** in `apache/seatunnel`, select **Merge Queue**, and find the run whose branch contains `pr-<pull-request-number>-`.
-4. Open the `Build` job and expand the failed step:
-   - `Compile main and test sources`
-   - `Compile benchmark main and test sources`
-5. Search the log for the first Maven `[ERROR]` or `BUILD FAILURE`. The final `Process completed with exit code 1` line only reports the result; the useful cause normally appears earlier.
+4. If `Compile and check architecture` failed, open its failed step and look for the first Maven `[ERROR]` or architecture violation.
+5. If compilation succeeded, open `Build` and inspect `Require current committer approvals`. The [review policy](./contribution-path.md) applies to the current PR head.
 
 If the browser view is truncated or difficult to search, use **Download log archive** from the run page. With GitHub CLI, print only failed logs with:
 
@@ -34,6 +32,8 @@ gh run view <run-id> --repo apache/seatunnel --log-failed
 
 | Log signal | Likely cause | Next action |
 | --- | --- | --- |
+| `0/2` or `1/2 current committer approvals` | The PR touches a protected path | Get two SeaTunnel Committer approvals on the current commit and requeue |
+| `Committer team access is not configured` or a team lookup error | The workflow cannot read the roster | Ask a maintainer to check `REVIEW_POLICY_MEMBERS_TOKEN` and team access before requeueing |
 | `COMPILATION ERROR`, `cannot find symbol`, `incompatible types`, or `method ... cannot be applied` | The queued commit does not compile with the latest `dev` | Fix the code or rebase the pull request |
 | `Could not transfer artifact`, `Connection reset`, `Read timed out`, or an HTTP 403/429/5xx response | Maven repository or network failure | Confirm that no compilation error occurred, then requeue |
 | The job reaches the 30-minute limit or is cancelled while a Maven step is still running | Runner, dependency download, or unexpectedly slow build | Check the last active step; investigate repeated timeouts before requeueing |

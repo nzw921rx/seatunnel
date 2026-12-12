@@ -27,10 +27,8 @@ permissions:
   contents: read
 
 jobs:
-  merge-queue-build:
-    # Reuse the required "Build" context that pull requests already report.
-    # Required checks are shared by pull requests and merge groups.
-    name: Build
+  compile:
+    name: Compile and check architecture
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -56,3 +54,67 @@ jobs:
         run: |
           ./mvnw -B -Pbenchmark -pl seatunnel-benchmarks clean install -DskipTests \
             -D"license.skipAddThirdParty"=true --no-snapshot-updates
+
+  merge-queue-build:
+    # Keep the required Build check running even when its dependency fails or is skipped.
+    name: Build
+    needs: compile
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require successful compilation and architecture checks
+        if: needs.compile.result != 'success'
+        run: |
+          echo "::error::Compilation or architecture checks did not succeed. See the preceding job."
+          exit 1
+      # Use a fresh runner and the policy on dev. Never load queued code with the team token.
+      - name: Check out the review policy
+        if: github.repository == 'apache/seatunnel' && github.event.merge_group.base_ref == 'refs/heads/dev'
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/dev
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/scripts/review-policy.cjs
+            /.github/review-policy-paths
+          sparse-checkout-cone-mode: false
+      - name: Require current committer approvals
+        if: github.repository == 'apache/seatunnel' && github.event.merge_group.base_ref == 'refs/heads/dev'
+        uses: actions/github-script@v7
+        env:
+          REVIEW_POLICY_MEMBERS_TOKEN: ${{ secrets.REVIEW_POLICY_MEMBERS_TOKEN }}
+        with:
+          script: |
+            const policy = require('./.github/scripts/review-policy.cjs');
+            // ALLGREEN requires a Build for each entry. Only the PR number comes from
+            // the queue ref. Its suffix is not the commit that reviewers approved.
+            const { repo, payload: { merge_group: group } } = context;
+            const match = /^refs\/heads\/gh-readonly-queue\/dev\/pr-([1-9]\d*)-[0-9a-f]{40}$/.exec(group.head_ref);
+            if (!match || group.head_sha !== context.sha) {
+              throw new Error('Cannot identify the queued dev pull request.');
+            }
+            const number = Number(match[1]);
+            const readPull = async () => (await github.rest.pulls.get({ ...repo, pull_number: number })).data;
+            const pull = await readPull();
+            if (pull.state !== 'open' || pull.base.ref !== 'dev') {
+              throw new Error(`PR #${number} must be open and target dev.`);
+            }
+            const result = await policy.approvalResult(github, repo, pull,
+              () => policy.readCommitters(context.apiUrl, process.env.REVIEW_POLICY_MEMBERS_TOKEN));
+            if (result.state !== 'success') {
+              throw new Error(result.description);
+            }
+            const [fresh, ref] = await Promise.all([
+              readPull(),
+              github.rest.git.getRef({ ...repo, ref: group.head_ref.slice('refs/'.length) }),
+            ]);
+            if (fresh.state !== 'open' || fresh.base.ref !== 'dev' || fresh.head.sha !== pull.head.sha ||
+                fresh.base.sha !== pull.base.sha || fresh.changed_files !== pull.changed_files ||
+                ref.data.object.sha !== group.head_sha) {
+              throw new Error(`PR #${number} or its merge group changed during review. Requeue the PR.`);
+            }
+            core.info(result.description);

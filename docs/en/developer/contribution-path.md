@@ -132,15 +132,15 @@ A contribution is much easier to review when it includes:
 
 For code contributions, avoid mixing unrelated cleanup with the real fix.
 
-### Advisory review policy on `dev`
+### Review policy for the `dev` merge queue
 
-The existing approval, `Build`, and merge queue rules continue to apply. The advisory `Review Policy` status reports whether two SeaTunnel Committers have approved the current PR head for a protected change. The status does not affect merge eligibility. It is published to PR heads, and the existing merge queue continues to use its own checks.
+The `Review Policy` status on the PR is advisory. At the end of each merge queue build, the required `Build` check reads the policy from `dev` and checks the queued PR again. Changes to protected paths need two distinct SeaTunnel Committers to approve the current PR head. Approvals from the author, dismissed approvals and approvals for earlier commits do not count.
 
 Protected paths include production code and startup configuration for Zeta, Flink and Spark adapters and launchers, shared runtime APIs, selected read, write, recovery and commit paths in JDBC, Kafka, MySQL CDC, and the shared CDC and file modules. The PostgreSQL family includes PostgreSQL and openGauss CDC, the shared PostgreSQL CDC base, and the JDBC dialects and any catalogs for PostgreSQL (including legacy mode), openGauss, Kingbase, HighGo, Greenplum, CockroachDB, Aurora DSQL, and Redshift. ASF rulesets, CI workflows and actions, and the review policy files also count as protected. Ordinary connector changes, documentation, most tests, and the Zeta Web UI use the existing approval rule.
 
-The workflow uses the ASF-managed SeaTunnel Committer team to count approvals. Repository maintainers must configure the `REVIEW_POLICY_MEMBERS_TOKEN` Actions secret with read access to that team's membership for protected PRs to receive a count. A missing secret or inaccessible roster produces an unavailable report. To refresh any open `dev` PR, run **SeaTunnel review policy** with its PR number. The status is event-driven per PR head, so a change to the team membership alone does not re-evaluate an unchanged head: run that manual refresh for the affected open `dev` PRs after the Committer roster changes, otherwise the advisory count can keep reporting the earlier roster until the next review event.
+Before enabling the gate, configure the Actions secret `REVIEW_POLICY_MEMBERS_TOKEN` with read access to the ASF-managed SeaTunnel Committer team. Verify that **SeaTunnel review policy** reports an approval count for a protected fork PR. If the roster is unavailable, protected changes fail the queue check. Ordinary changes do not need a roster lookup.
 
-During the advisory rollout, check that a protected fork PR refreshes after approval and dismissal and that ordinary PRs remain under the existing rule. Refresh existing open PRs using the same workflow. Any future enforcement change needs separate validation of current approvals at merge time, including the merge queue and the project team's fallback.
+After a failed check, fix the reported problem and requeue the PR. To refresh the advisory status after a team change, run **SeaTunnel review policy** with the PR number. The existing team bypass remains unchanged and does not run this queue check.
 
 ## Understand Backend CI Coverage
 

@@ -24,6 +24,7 @@ on:
       - '.github/review-policy-paths'
       - '.github/scripts/review-policy*.cjs'
       - '.github/workflows/approve-label-trigger.yml'
+      - '.github/workflows/merge_queue.yml'
       - '.github/workflows/pr-signal.yml'
       - '.github/workflows/review-policy*.yml'
 

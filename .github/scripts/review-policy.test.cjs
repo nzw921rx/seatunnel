@@ -19,6 +19,7 @@ const assert = require('node:assert/strict');
 const { existsSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const { runInNewContext } = require('node:vm');
 const policy = require('./review-policy.cjs');
 
 const head = 'a'.repeat(40);
@@ -322,9 +323,65 @@ test('report a roster or status API failure without leaving a pending commit sta
     [['error', runUrl], ['success', runUrl], ['error', runUrl]]);
 });
 
-test('keep the review policy advisory and keep edits off the shared Build signal', () => {
+const queueWorkflow = readFileSync(path.join(__dirname, '../workflows/merge_queue.yml'), 'utf8');
+const queueSha = 'd'.repeat(40);
+const queueRef = `refs/heads/gh-readonly-queue/dev/pr-42-${previous}`;
+
+test('keep PR feedback advisory and require both compilation and review in the queue Build', () => {
   const root = path.join(__dirname, '..', '..');
   assert.doesNotMatch(readFileSync(path.join(root, '.asf.yaml'), 'utf8'), /Review Policy|Core code reviews/);
   assert.match(readFileSync(path.join(root, '.github/workflows/pr-signal.yml'), 'utf8'),
     /types: \[opened, reopened, synchronize\]/);
+  assert.match(queueWorkflow, /name: Build\s+needs: compile\s+if: always\(\)/);
+  assert.match(queueWorkflow, /if: needs\.compile\.result != 'success'[\s\S]*?exit 1/);
+  assert.match(queueWorkflow, /ref: refs\/heads\/dev/);
+});
+
+// Exercise the github-script step with the same read-only policy API already available on dev.
+function runQueue(github, { headRef = queueRef, refSha = queueSha, roster = committers } = {}) {
+  const group = { head_ref: headRef, head_sha: queueSha, base_ref: 'refs/heads/dev' };
+  github.rest.git = {
+    getRef: async ({ ref }) => {
+      assert.equal(ref, queueRef.slice('refs/'.length));
+      return { data: { object: { sha: refSha } } };
+    },
+  };
+  const [, script] = queueWorkflow.match(/^ +script: \|\n((?: {12}.*\n|\n)+)/m);
+  return runInNewContext(`(async () => {\n${script}\n})()`, {
+    github, context: { ...context, sha: queueSha, payload: { merge_group: group } },
+    core: { info() {} }, process: { env: {} },
+    require: () => ({ approvalResult: policy.approvalResult, readCommitters: roster }),
+  });
+}
+
+test('check the queued PR head again, including dismissals, without publishing a status', async () => {
+  const reviews = { 42: [review(2), review(3, 'APPROVED', queueSha)] };
+  const { github, writes } = fixture({ reviews });
+  await assert.rejects(runQueue(github), /PR #42: 1\/2/);
+  reviews[42].push(review(3));
+  await runQueue(github);
+  reviews[42].push(review(3, 'DISMISSED'));
+  await assert.rejects(runQueue(github), /PR #42: 1\/2/);
+  assert.deepEqual(writes, []);
+});
+
+test('only protected queue entries require team access and errors block the Build', async () => {
+  const { github } = fixture({ files: { 42: [ordinaryFile] } });
+  await runQueue(github, { roster: () => assert.fail('Unexpected team lookup') });
+  await assert.rejects(runQueue(fixture().github, { roster: async () => null }), /not configured/);
+  await assert.rejects(runQueue(fixture().github, { roster: async () => { throw new Error('HTTP 403'); } }),
+    /HTTP 403/);
+});
+
+test('reject unidentified, superseded or changed queue entries', async () => {
+  const { github, pulls } = fixture({
+    reviews: { 42: [review(2), review(3)] },
+    onReadReviews: () => pulls.set(42, { ...pull, head: { sha: previous } }),
+  });
+  await assert.rejects(runQueue(github, { headRef: 'refs/heads/dev' }), /Cannot identify/);
+  await assert.rejects(runQueue(github), /changed during review/);
+  const ordinary = fixture({ files: { 42: [ordinaryFile] } });
+  await assert.rejects(runQueue(ordinary.github, { refSha: previous }), /changed during review/);
+  ordinary.pulls.set(42, { ...pull, state: 'closed' });
+  await assert.rejects(runQueue(ordinary.github), /must be open/);
 });

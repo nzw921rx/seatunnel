@@ -19,10 +19,8 @@ SeaTunnel 对目标分支为 `dev` 的 Pull Request 启用了 [GitHub Merge Queu
 1. 打开 PR，在 timeline 中找到被移出 Merge Queue 的事件。
 2. 通过失败的 `Build` 或 **Details** 链接进入 workflow run。
 3. 如果 timeline 中没有 run 链接，进入 `apache/seatunnel` 的 **Actions**，选择 **Merge Queue**，查找分支名包含 `pr-<PR编号>-` 的 run。
-4. 打开 `Build` job，并展开失败的步骤：
-   - `Compile main and test sources`
-   - `Compile benchmark main and test sources`
-5. 在日志中搜索第一个 Maven `[ERROR]` 或 `BUILD FAILURE`。最后的 `Process completed with exit code 1` 只表示执行失败，真正的原因通常在它之前。
+4. 如果 `Compile and check architecture` 失败，展开失败步骤，查找第一条 Maven `[ERROR]` 或架构违规记录。
+5. 如果编译成功，打开 `Build`，查看 `Require current committer approvals` 步骤。队列会按[审批规则](./contribution-path.md)核对 PR 当前提交。
 
 如果网页日志被截断或不方便搜索，可以在 run 页面选择 **Download log archive**。也可以使用 GitHub CLI 只查看失败日志：
 
@@ -34,6 +32,8 @@ gh run view <run-id> --repo apache/seatunnel --log-failed
 
 | 日志特征 | 可能原因 | 处理方式 |
 | --- | --- | --- |
+| `0/2` 或 `1/2 current committer approvals` | PR 涉及受保护路径 | 等待两位 SeaTunnel Committer 批准当前提交后再入队 |
+| `Committer team access is not configured` 或团队查询报错 | 工作流无法读取团队名单 | 请维护者检查 `REVIEW_POLICY_MEMBERS_TOKEN` 和团队读取权限，恢复后再入队 |
 | `COMPILATION ERROR`、`cannot find symbol`、`incompatible types` 或 `method ... cannot be applied` | 当前队列提交无法与最新 `dev` 一起编译 | 修复代码或对 PR 执行 rebase |
 | `Could not transfer artifact`、`Connection reset`、`Read timed out` 或 HTTP 403/429/5xx | Maven 仓库或网络故障 | 确认没有编译错误后重新入队 |
 | Job 达到 30 分钟限制，或者在 Maven 步骤仍在运行时被取消 | Runner、依赖下载或构建耗时异常 | 查看最后执行的步骤；重复超时时应先排查，不要直接重新入队 |
