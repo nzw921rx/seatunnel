@@ -19,7 +19,6 @@ package org.apache.seatunnel.resource.yarn.launch;
 
 import org.apache.seatunnel.api.configuration.Option;
 
-import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
 
 import lombok.Getter;
@@ -29,7 +28,6 @@ import lombok.RequiredArgsConstructor;
 @Getter
 @RequiredArgsConstructor
 public final class YarnLaunchParameters {
-    private final Configuration configuration;
     private final Path staging;
     private final String user;
     private final YarnLocalResourceDescriptor localized;

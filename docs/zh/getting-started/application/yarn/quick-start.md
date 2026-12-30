@@ -38,7 +38,7 @@ apache-seatunnel-<version>/
 
 ## 2. 检查集群并选择作业
 
-用提交作业的身份执行以下检查。`HADOOP_CONF_DIR` 应包含本集群的 `core-site.xml`、`hdfs-site.xml` 和 `yarn-site.xml`。Kerberos 集群可先用 `kinit` 获取票据，再用 `klist` 检查，也可配置提交端 keytab。详见 [Kerberos](configuration.md#kerberos)。
+用提交作业的身份执行以下检查。`HADOOP_CONF_DIR` 应包含本集群的 `core-site.xml`、`hdfs-site.xml` 和 `yarn-site.xml`。集群须使用 Hadoop simple 认证。
 
 ```bash
 export HADOOP_CONF_DIR=/etc/hadoop/conf
@@ -48,7 +48,7 @@ hdfs dfs -mkdir -p .seatunnel/applications
 hdfs dfs -ls -d .seatunnel/applications
 ```
 
-目标队列需能同时容纳一个 AM 和所申请的 worker。相对 HDFS 暂存路径从提交身份的工作目录解析。使用共享发行包时，还要检查该身份能否读取归档。
+目标队列需能同时容纳一个 AM 和所申请的 worker。相对 HDFS 暂存路径从提交身份的工作目录解析。使用 HDFS 发行包时，还要检查该身份能否读取归档。
 
 发行包模板在 `yarn.local-resources.job.content` 中内置了 FakeSource 到 Console 的示例作业。可以直接编辑，也可将 `yarn.job-config-file` 指向自己的本地文件或 HDFS URI。若使用 `-c job.conf` 单独提交作业，删除模板的示例作业组和对应的 `job-config-file` 设置。
 
@@ -67,7 +67,7 @@ yarn.distribution = "/opt/packages/apache-seatunnel-<version>-bin.tar.gz"
 yarn.config-dir = "/etc/hadoop/conf"
 ```
 
-`yarn.distribution` 支持包含 `starter/seatunnel-starter.jar` 的 `.tar.gz`、`.tgz` 和 `.zip` 发行包。本地路径和普通 HDFS URI（例如 `hdfs://nameservice1/releases/seatunnel.tgz`）使用本次应用的私有副本。要直接复用已有发行包，可填写 staging 所在 HDFS 的具名快照路径，例如 `hdfs://nameservice1/releases/.snapshot/v1/seatunnel.tgz`。请在应用运行期间保留快照及其读取权限。
+`yarn.distribution` 支持包含 `starter/seatunnel-starter.jar` 的 `.tar.gz`、`.tgz` 和 `.zip` 发行包。本地路径和 HDFS URI（例如 `hdfs://nameservice1/releases/seatunnel.tgz`）指向的发行包都会复制到本次应用的私有 staging 目录。
 
 要在作业运行时打开 Web UI，可在部署文件中添加 `yarn.master.http-port = 8095`，并确认候选 AM 节点上该端口可用。上面的源码构建会打包页面资源。在干净的源码目录使用 `-Dskip.ui=true` 构建时，HTTP 仅提供 REST API。
 

@@ -38,7 +38,7 @@ Add every connector, format, transform, and driver required by the job before su
 
 ## 2. Check the cluster and choose the job
 
-Run these checks as the submitting user. `HADOOP_CONF_DIR` should contain this cluster's `core-site.xml`, `hdfs-site.xml` and `yarn-site.xml`. On a Kerberos cluster, obtain a ticket with `kinit` and inspect it with `klist`, or configure a submitter keytab. See [Kerberos](configuration.md#kerberos).
+Run these checks as the submitting user. `HADOOP_CONF_DIR` should contain this cluster's `core-site.xml`, `hdfs-site.xml` and `yarn-site.xml`. The cluster must use Hadoop simple authentication.
 
 ```bash
 export HADOOP_CONF_DIR=/etc/hadoop/conf
@@ -48,7 +48,7 @@ hdfs dfs -mkdir -p .seatunnel/applications
 hdfs dfs -ls -d .seatunnel/applications
 ```
 
-Choose a queue with room for the AM and the requested workers. A relative HDFS staging path resolves under the submitter's working directory. If you use a shared release, check that this identity can read the archive.
+Choose a queue with room for the AM and the requested workers. A relative HDFS staging path resolves under the submitter's working directory. If the archive is on HDFS, check that this identity can read the archive.
 
 The distribution template includes a FakeSource-to-Console job in `yarn.local-resources.job.content`. Edit it directly or supply your own local or HDFS path in `yarn.job-config-file`. To submit a separate job with `-c job.conf`, remove the demo resource group and its `job-config-file` setting.
 
@@ -67,7 +67,7 @@ yarn.distribution = "/opt/packages/apache-seatunnel-<version>-bin.tar.gz"
 yarn.config-dir = "/etc/hadoop/conf"
 ```
 
-Set `yarn.distribution` to a `.tar.gz`, `.tgz`, or `.zip` archive containing `starter/seatunnel-starter.jar`. Local paths and ordinary HDFS URIs such as `hdfs://nameservice1/releases/seatunnel.tgz` use an application-private copy. To use a release in place, supply a named snapshot on the staging HDFS, such as `hdfs://nameservice1/releases/.snapshot/v1/seatunnel.tgz`. Keep the snapshot readable for the lifetime of the application.
+Set `yarn.distribution` to a `.tar.gz`, `.tgz`, or `.zip` archive containing `starter/seatunnel-starter.jar`. Local paths and HDFS URIs such as `hdfs://nameservice1/releases/seatunnel.tgz` are copied into private staging for each application.
 
 To open the Web UI during a job, add `yarn.master.http-port = 8095` to the deployment file. Choose an available port on an eligible AM node. The source build above includes the page assets. A clean build with `-Dskip.ui=true` serves the REST API only.
 

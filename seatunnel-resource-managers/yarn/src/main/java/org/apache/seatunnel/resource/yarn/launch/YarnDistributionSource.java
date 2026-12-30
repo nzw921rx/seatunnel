@@ -22,7 +22,6 @@ import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.FileUtil;
 import org.apache.hadoop.fs.Path;
-import org.apache.hadoop.hdfs.protocol.HdfsConstants;
 
 import java.io.IOException;
 import java.net.URI;
@@ -32,8 +31,8 @@ final class YarnDistributionSource {
     private YarnDistributionSource() {}
 
     /**
-     * References a named snapshot on the staging HDFS directly. All other inputs are copied into
-     * the private application directory before their layout and localization metadata are read.
+     * Copies every input to application-owned staging before inspecting it. Both roles localize
+     * that copy, so a later worker launch never depends on the original archive.
      *
      * @return status of the archive on the staging filesystem, including its qualified path
      */
@@ -47,21 +46,11 @@ final class YarnDistributionSource {
             if (!status.isFile()) {
                 throw new IOException("yarn.distribution must be a file: " + sourcePath);
             }
-            if (HdfsConstants.HDFS_URI_SCHEME.equals(location.getScheme())
-                    && source.getUri().equals(destination.getUri())
-                    && isSnapshotPath(sourcePath)
-                    && source.makeQualified(sourcePath).equals(status.getPath())) {
-                return status;
-            }
             Path target = new Path(staging, archiveName);
             if (!FileUtil.copy(source, status, destination, target, false, false, configuration)) {
                 throw new IOException("Could not stage yarn.distribution at " + target);
             }
             return destination.getFileStatus(target);
         }
-    }
-
-    private static boolean isSnapshotPath(Path path) {
-        return path.toUri().getPath().contains(HdfsConstants.SEPARATOR_DOT_SNAPSHOT_DIR_SEPARATOR);
     }
 }

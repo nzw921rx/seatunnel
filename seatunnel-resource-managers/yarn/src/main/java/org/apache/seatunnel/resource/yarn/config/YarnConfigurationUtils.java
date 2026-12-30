@@ -24,7 +24,6 @@ import org.apache.seatunnel.resource.yarn.launch.YarnConstants;
 
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
-import org.apache.hadoop.security.UserGroupInformation;
 import org.apache.hadoop.yarn.conf.YarnConfiguration;
 
 import org.slf4j.Logger;
@@ -114,9 +113,7 @@ public final class YarnConfigurationUtils {
     public static Configuration loadLocalized(String fileName) {
         YarnConfiguration configuration = new YarnConfiguration();
         configuration.addResource(new Path(Paths.get(fileName).toAbsolutePath().toUri()));
-        if (YarnSecurityContext.isKerberos(configuration)) {
-            UserGroupInformation.setConfiguration(configuration);
-        }
+        YarnSecurityContext.requireSimpleAuthentication(configuration);
         return configuration;
     }
 

@@ -47,7 +47,7 @@ Otherwise, inspect AM and worker container logs on the corresponding NodeManager
 | Staging remains after failure | Run `status` with the original configuration to retry cleanup, then inspect the private staging path by application ID |
 | Job file missing | Use `-c` or `yarn.job-config-file`. Relative source paths are resolved from the submitter's working directory. |
 | Container configuration file missing | Check the source and the destination in `yarn.local-resources`. Point the runtime option to the same `files/…` path. |
-| Secure HDFS access denied | Check the submission identity, HDFS permissions, token lifetime and `yarn.resourcemanager.principal`. |
+| HDFS access denied | Check that the effective Hadoop user can read the source archive and write to `yarn.staging-dir`. |
 | Checkpoint cannot be restored | Historical Zeta job ID, retention policy, storage permissions, and configuration consistency |
 
 ## Lifecycle
@@ -63,4 +63,4 @@ If the AM is killed before its shutdown hook and no client later retrieves statu
 - Keep staging private to the submitting user.
 - Do not log database passwords, object-store keys, or tokens.
 - Use credential providers or protected runtime configuration supported by the underlying Hadoop filesystem.
-- For a Kerberos cluster, use a valid ticket cache or a submitter keytab and check the ResourceManager principal. See [Kerberos configuration](configuration.md#kerberos).
+- Use a cluster with Hadoop simple authentication. Kerberos is unsupported.

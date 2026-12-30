@@ -33,7 +33,7 @@ application {
 
 yarn {
   # Set a submitter-local path or an HDFS URI, e.g. hdfs://nameservice1/releases/seatunnel.tgz.
-  # To reuse an archive on the staging HDFS, set its snapshot path, e.g. hdfs://nameservice1/releases/.snapshot/v1/seatunnel.tgz.
+  # Each application stages a private copy of the distribution.
   distribution = "/path/to/apache-seatunnel-<version>-bin.tar.gz"
   job-config-file = files/job.conf
 
@@ -86,9 +86,7 @@ yarn {
   # worker.hazelcast-config = "hazelcast-worker.yaml"
   # log4j-config-file = "log4j2_client.properties"
 
-  # Simple authentication uses the submitter's effective Hadoop user for staging and containers.
+  # Only Hadoop simple authentication is supported. Staging and containers use the submitter's
+  # effective Hadoop user unless hadoop-user-name is set.
   # hadoop-user-name = "your-hadoop-user"
-  # Kerberos-enabled clusters use the existing kinit ticket or both submitter-local settings below.
-  # kerberos.principal = "seatunnel@EXAMPLE.COM"
-  # kerberos.keytab = "/etc/security/keytabs/seatunnel.keytab"
 }

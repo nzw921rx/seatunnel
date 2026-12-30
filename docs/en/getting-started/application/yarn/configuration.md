@@ -35,8 +35,6 @@ The deployment file (`-a`) configures the application and the YARN cluster. The 
 | `yarn.hadoop-user-name` | String | No | Effective Hadoop user's short name | User for YARN requests, HDFS staging, the AM and workers in simple mode. |
 | `yarn.active-deadline-seconds` | Long | No | Queue policy | Positive application lifetime in seconds from submission, enforced by the ResourceManager. The queue can cap this value. |
 | `yarn.job-config-file` | String | No | Unset | Local path, HDFS URI or declared localization path of the job. Only the AM receives the selected file. It takes precedence over `-c` and allows `submit` to omit `-c`. |
-| `yarn.kerberos.principal` | String | No | Empty | Principal in the submitter's keytab. |
-| `yarn.kerberos.keytab` | String | No | Empty | Local path to the submitter's keytab. |
 | `yarn.env.<NAME>` | String | No | Unset | Literal environment value exported to the AM and workers. |
 | `yarn.ship-files.<alias>` | String | No | Unset | Local path or HDFS URI of a file localized as `files/<alias>` in both roles. |
 | `yarn.local-resources.<group>.source-dir` | String | No | Unset | Submitter-local or HDFS directory containing the files named in this group's `localize` block. |
@@ -69,15 +67,7 @@ The deployment file (`-a`) configures the application and the YARN cluster. The 
 
 ## Distribution and staging
 
-Use the original binary archive with its connectors and drivers. A path without a URI scheme resolves on the submission host. Local archives, ordinary HDFS paths and archives on another HDFS nameservice are copied into the application's private staging directory. The submitter inspects the archive there.
-
-To reuse a release across submissions, point `yarn.distribution` at a named snapshot on the same HDFS filesystem as `yarn.staging-dir`, for example `hdfs://nameservice1/releases/.snapshot/v1/seatunnel.tgz`. The client inspects the snapshot in place and records its qualified path, size and modification time. NodeManagers use that snapshot for both the AM and workers. Keep the snapshot at that path and readable until all applications using it have finished.
-
-| Distribution source | What the NodeManagers localize | Who retains the source |
-| --- | --- | --- |
-| Submitter-local file | Private archive under the application staging directory | Submitter |
-| Ordinary HDFS file, including one on another nameservice | Private archive under the application staging directory | HDFS release owner |
-| Named snapshot on the staging HDFS | The snapshot file recorded in the manifest | Snapshot owner, until all applications using it finish |
+Use a binary archive containing the required connectors and drivers. A path without a URI scheme resolves on the submission host. The client copies every archive into the application's private staging directory and validates the copy. This also applies to HDFS URIs, including named snapshots. The AM and workers use the staged copy. Cleanup leaves the source archive intact.
 
 ### Permissions
 
@@ -88,26 +78,15 @@ To reuse a release across submissions, point `yarn.distribution` at a named snap
 | Container localization | Read the declared HDFS resources with the application's credentials. The selected job is localized only for the AM. |
 | Recovery submission | Read checkpoints under the previous job ID and write checkpoints under the new job ID. |
 
-The application staging directory has mode `0700`. Put reusable archives and durable checkpoints outside it. The release owner controls snapshot retention.
+The application staging directory has mode `0700`. Keep the source archive and durable checkpoints outside it.
 
 The submitter writes its merged Hadoop configuration to `hadoop-conf.xml` with mode `0600`. YARN localizes this file into the AM and every worker. Any plaintext secrets in the site XML files are therefore readable by code running in those containers. Use a Hadoop credential provider for supported passwords and keys, and grant the application identity access to the provider. [Hadoop CredentialProvider guide](https://hadoop.apache.org/docs/r3.1.4/hadoop-project-dist/hadoop-common/CredentialProviderAPI.html)
 
-## Kerberos
+## Hadoop authentication
 
-Hadoop selects the authentication mode. In the default `simple` mode, the submitter, AM and workers use the effective Hadoop user's short name. For example, a gateway process running as `svc` with `HADOOP_USER_NAME=etl` submits and stages files as `etl`. Set `yarn.hadoop-user-name` to select another user for all three. Simple mode ignores Kerberos options, including keytab paths.
+YARN Application Mode requires `hadoop.security.authentication=simple`. The client rejects other authentication modes and `yarn.kerberos.*` options before contacting the ResourceManager.
 
-When the cluster uses `hadoop.security.authentication=kerberos`, configure the ResourceManager principal in `yarn.resourcemanager.principal`. Use an existing ticket from `kinit`, or put both of the following options in a deployment file on the submission host.
-
-```hocon
-yarn.kerberos.principal = "seatunnel@EXAMPLE.COM"
-yarn.kerberos.keytab = "/etc/security/keytabs/seatunnel.keytab"
-```
-
-The submitter requests delegation tokens only for the staging filesystem. The AM forwards HDFS tokens to workers and keeps its ResourceManager control token. If checkpoints use a different secure HDFS nameservice, provide credentials for that nameservice separately or store checkpoints on the staging filesystem outside the application directory.
-
-The keytab stays on the submission host. The ResourceManager can renew the HDFS token until `dfs.namenode.delegation.token.max-lifetime` (seven days by default in Hadoop 3.1.4). After expiry, a running job that relies on this token loses HDFS access, including checkpoint writes. Plan checkpoint recovery and resubmission with fresh credentials before expiry for longer streaming jobs. Use an authorized Hadoop identity for status and cancellation.
-
-Integration tests cover both submitter login methods and renewal and forwarding of credentials against secure HDFS. The end-to-end YARN application tests run with simple authentication. Validate the full job lifecycle on your Kerberos-enabled YARN cluster before production use.
+The submitter, AM and workers use the effective Hadoop user's short name. For example, a gateway process running as `svc` with `HADOOP_USER_NAME=etl` submits and stages files as `etl`. Set `yarn.hadoop-user-name` to select another user for all three.
 
 ## Scheduling
 

@@ -146,7 +146,6 @@ public final class YarnApplicationClusterDescriptor implements ClusterDescriptor
                 staging = uploader.getApplicationDir();
                 master =
                         ApplicationMasterContainerFactory.create(
-                                configuration,
                                 staging,
                                 YarnResourceRequirements.forMaster(specification),
                                 resources,

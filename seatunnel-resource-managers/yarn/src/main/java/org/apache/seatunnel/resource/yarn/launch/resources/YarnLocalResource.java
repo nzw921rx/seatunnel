@@ -67,10 +67,7 @@ public final class YarnLocalResource extends YarnResource<LocalResource> {
         return new YarnLocalResource(name, LocalResourceType.FILE, name, writer);
     }
 
-    /**
-     * Declares the archive to unpack under the distribution alias. The submitter writes its
-     * manifest inside staging even when the archive itself belongs to an HDFS snapshot.
-     */
+    /** Declares the staged archive to unpack under the distribution alias. */
     public static YarnLocalResource distribution(Writer writer) {
         return new YarnLocalResource(
                 YarnConstants.LOCALIZED_DISTRIBUTION_NAME,

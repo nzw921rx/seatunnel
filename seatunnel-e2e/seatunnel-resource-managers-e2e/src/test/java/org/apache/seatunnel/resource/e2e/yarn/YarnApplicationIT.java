@@ -410,7 +410,7 @@ public class YarnApplicationIT extends TestSuiteBase {
     }
 
     @Test
-    void masterAndWorkersLocalizeTheSameHdfsSnapshot() throws Exception {
+    void masterAndWorkersUsePrivateCopyOfSnapshotArchive() throws Exception {
         Map<String, String> options =
                 SeatunnelApplicationConfig.load(
                         ContainerUtil.getResourcesFile("/yarn/cancel/application.config").toPath(),
@@ -424,7 +424,7 @@ public class YarnApplicationIT extends TestSuiteBase {
         fs.allowSnapshot(releases);
         Path archive =
                 fs.makeQualified(new Path(fs.createSnapshot(releases, "v1"), release.getName()));
-        FileStatus snapshot = fs.getFileStatus(archive);
+        long archiveSize = fs.getFileStatus(archive).getLen();
         assertTrue(fs.delete(release, false));
         options.put(YarnOptions.DISTRIBUTION.key(), archive.toString());
 
@@ -452,15 +452,17 @@ public class YarnApplicationIT extends TestSuiteBase {
                                 .getLaunchContext()
                                 .getLocalResources()
                                 .get(YarnConstants.LOCALIZED_DISTRIBUTION_NAME);
-                assertEquals(archive, ConverterUtils.getPathFromYarnURL(master.getResource()));
-                assertEquals(LocalResourceType.ARCHIVE, master.getType());
-                assertEquals(snapshot.getLen(), master.getSize());
-                assertEquals(snapshot.getModificationTime(), master.getTimestamp());
-                assertEquals(master, worker);
                 Path staging =
                         new Path(options.get(YarnOptions.STAGING_DIRECTORY.key()), id.toString());
+                Path stagedArchive = fs.makeQualified(new Path(staging, "distribution.tar.gz"));
+                FileStatus staged = fs.getFileStatus(stagedArchive);
+                assertEquals(
+                        stagedArchive, ConverterUtils.getPathFromYarnURL(master.getResource()));
+                assertEquals(LocalResourceType.ARCHIVE, master.getType());
+                assertEquals(archiveSize, master.getSize());
+                assertEquals(staged.getModificationTime(), master.getTimestamp());
+                assertEquals(master, worker);
                 assertTrue(fs.isFile(new Path(staging, YarnConstants.DISTRIBUTION_MANIFEST)));
-                assertFalse(fs.exists(new Path(staging, "distribution.tar.gz")));
             } finally {
                 cancelApplication(deployer, id.toString());
             }
@@ -600,8 +602,7 @@ public class YarnApplicationIT extends TestSuiteBase {
                         "-Dyarn.master.hazelcast-config=hazelcast-master.yaml",
                         "-Dyarn.worker.hazelcast-config=hazelcast-worker.yaml",
                         "-Dyarn.env.YARN_TEST_REGION=west $HOME",
-                        "-Dyarn.active-deadline-seconds=300",
-                        "-Dyarn.kerberos.keytab=/unused-in-simple-mode.keytab");
+                        "-Dyarn.active-deadline-seconds=300");
         ApplicationId id = submittedId(output);
         ApplicationReport report = applicationReport(id);
         assertNotNull(report.getApplicationTimeouts().get(ApplicationTimeoutType.LIFETIME));

@@ -45,7 +45,7 @@ flowchart TB
 ## Submission lifecycle
 
 1. The client allocates an application ID from the ResourceManager.
-2. The client creates a private `0700` staging directory for configuration and the distribution manifest. It inspects a named snapshot on the staging HDFS in place. Other archives are copied into staging and inspected there. The manifest records the archive URL, size and modification time used by both roles.
+2. The client copies the distribution into a private `0700` staging directory, validates the copy and stages the configuration. The manifest records the staged archive URL, size and modification time used by both roles.
 3. The client status monitor waits for the ResourceManager to start the ApplicationMaster or report a terminal state. The NodeManager localizes and extracts the same distribution.
 4. The ApplicationMaster starts an isolated Zeta master, registers with `AMRMClientAsync` and requests a fixed number of worker containers.
 5. `NMClient` starts worker JVMs. Each allocated container is tracked as one worker node, and workers join the isolated Hazelcast cluster using the master's actual address.
@@ -54,9 +54,9 @@ flowchart TB
 
 ## Identity and localization
 
-On a simple-authentication cluster the containers use the configured Hadoop user. On a secure cluster the submitter logs in using a ticket or keytab, acquires the staging filesystem's delegation tokens, and attaches them to the AM launch context. The AM forwards HDFS tokens when it launches a worker.
+The submitter, AM and workers use the same Hadoop user with simple authentication. Set `yarn.hadoop-user-name` to override the default user.
 
-The AM and worker factories each declare an ordered list of steps for their `YarnContainerSpec`, which wraps Hadoop's `ContainerLaunchContext`. The submission client uses the AM steps to stage the files declared by `build()` and then applies `decorate(spec)` to prepare the launch. Only the AM steps include the private job specification. The AM reads the size and timestamp of the worker files once and reuses that metadata when launching workers. Each worker launch receives fresh credentials.
+The AM and worker factories each declare an ordered list of steps for their `YarnContainerSpec`, which wraps Hadoop's `ContainerLaunchContext`. The submission client uses the AM steps to stage the files declared by `build()` and then applies `decorate(spec)` to prepare the launch. Only the AM steps include the private job specification. The AM reads the size and timestamp of the worker files once and reuses that metadata when launching workers.
 
 NodeManagers expand the same `ARCHIVE` in each container. The AM also receives the application specification and selected job file, including a job generated from inline content. Shipped configuration files and the merged Hadoop XML reach both roles. Each worker resolves distribution JARs under its own localized installation.
 
@@ -72,7 +72,7 @@ An allocated container has a YARN container ID. Zeta counts its slots only after
 
 YARN containers use host networking. NodeManagers must allow the master Hazelcast port and worker ports. `application.master.port` is the starting master port. On collision, the master selects a later free port and passes the actual address to workers.
 
-The ResourceManager application report exposes the master's Hazelcast address. The default native configuration uses an application-specific cluster name and does not authenticate native clients or members. Kerberos authenticates access to Hadoop services only. On a shared cluster, enable YARN ACLs and restrict who can view the application report. Also restrict network access to the Hazelcast ports on eligible NodeManagers to trusted application containers and authorized SeaTunnel clients. This restriction must cover other workloads on the same host. If tenants cannot be isolated, use dedicated nodes or a trusted cluster.
+The ResourceManager application report exposes the master's Hazelcast address. The default native configuration uses an application-specific cluster name and does not authenticate native clients or members. On a shared cluster, enable YARN ACLs and restrict who can view the application report. Also restrict network access to the Hazelcast ports on eligible NodeManagers to trusted application containers and authorized SeaTunnel clients. This restriction must cover other workloads on the same host. If tenants cannot be isolated, use dedicated nodes or a trusted cluster.
 
 The master does not provide task slots. Fixed capacity is:
 

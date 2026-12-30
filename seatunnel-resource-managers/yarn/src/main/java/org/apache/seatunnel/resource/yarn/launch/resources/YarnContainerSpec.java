@@ -18,7 +18,6 @@
 package org.apache.seatunnel.resource.yarn.launch.resources;
 
 import org.apache.seatunnel.engine.common.config.EngineConfig.ClusterRole;
-import org.apache.seatunnel.resource.yarn.exception.YarnClientException;
 import org.apache.seatunnel.resource.yarn.launch.YarnContainerCommand;
 import org.apache.seatunnel.resource.yarn.launch.YarnLaunchParameters;
 import org.apache.seatunnel.resource.yarn.launch.decorators.YarnStepDecorator;
@@ -28,7 +27,6 @@ import org.apache.hadoop.yarn.util.Records;
 
 import lombok.Getter;
 
-import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 
@@ -70,18 +68,11 @@ public final class YarnContainerSpec extends YarnResource<ContainerLaunchContext
      *
      * @param decorators steps selected by the role's factory in launch order
      * @return the final spec containing the rendered command
-     * @throws YarnClientException if a step fails to prepare launch data due to an I/O error
      */
     public YarnContainerSpec applyDecorators(List<? extends YarnStepDecorator<?>> decorators) {
         YarnContainerSpec spec = this;
-        try {
-            for (YarnStepDecorator<?> decorator : decorators) {
-                spec = decorator.decorate(spec);
-            }
-        } catch (IOException failure) {
-            throw new YarnClientException(
-                    "Could not prepare YARN " + role + " container for " + parameters.getStaging(),
-                    failure);
+        for (YarnStepDecorator<?> decorator : decorators) {
+            spec = decorator.decorate(spec);
         }
         spec.applyCommand();
         return spec;

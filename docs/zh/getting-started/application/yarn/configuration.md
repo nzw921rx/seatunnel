@@ -35,8 +35,6 @@ title: 配置参考
 | `yarn.hadoop-user-name` | String | 否 | 当前有效 Hadoop 用户的短用户名 | simple 模式下用于 YARN 请求、HDFS staging、AM 和 worker 的用户。 |
 | `yarn.active-deadline-seconds` | Long | 否 | 队列策略 | 从提交开始计算的应用运行时限，单位秒，必须为正数。ResourceManager 负责执行，队列可设置上限。 |
 | `yarn.job-config-file` | String | 否 | 未设置 | 作业的本地路径、HDFS URI 或已声明的本地化目标路径，仅分发给 AM。设置后可省略 `-c`，两者同时提供时优先使用此文件。 |
-| `yarn.kerberos.principal` | String | 否 | 空 | 提交端 keytab 中的 principal。 |
-| `yarn.kerberos.keytab` | String | 否 | 空 | 提交机上的 keytab 文件路径。 |
 | `yarn.env.<NAME>` | String | 否 | 未设置 | 为 AM 和 worker 设置环境变量，值按字面传递。 |
 | `yarn.ship-files.<alias>` | String | 否 | 未设置 | 将本地或 HDFS 文件分发到 AM 和 worker 的 `files/<alias>`。 |
 | `yarn.local-resources.<group>.source-dir` | String | 否 | 未设置 | 提交机本地目录或 HDFS 目录，使用同组的 `localize` 选择文件。 |
@@ -69,15 +67,7 @@ title: 配置参考
 
 ## 发行包与暂存目录
 
-发行包应包含作业所需的插件和驱动。省略 URI 协议时，路径在提交机上解析。本地归档、普通 HDFS 路径和其他 HDFS nameservice 上的归档会复制到本次应用的私有 staging 目录，提交端在那里校验归档布局。
-
-要让多个应用复用同一发行包，可将 `yarn.distribution` 指向与 `yarn.staging-dir` 位于同一 HDFS 文件系统的具名快照，例如 `hdfs://nameservice1/releases/.snapshot/v1/seatunnel.tgz`。提交端直接校验快照中的归档，记录完整路径、大小和修改时间。NodeManager 使用这份快照启动 AM 和 worker。使用该快照的所有应用结束前，请保留快照名称、路径和读取权限。
-
-| 发行包来源 | NodeManager 本地化的文件 | 源文件由谁保留 |
-| --- | --- | --- |
-| 提交机本地文件 | 应用暂存目录中的私有归档 | 提交者 |
-| 普通 HDFS 文件，包括其他 nameservice 上的文件 | 应用暂存目录中的私有归档 | HDFS 文件所有者 |
-| 暂存目录所在 HDFS 的具名快照 | 清单中记录的快照文件 | 快照所有者，直到使用它的应用全部结束 |
+发行包应包含作业所需的插件和驱动。省略 URI 协议时，路径在提交机上解析。客户端将发行包复制到本次应用的私有 staging 目录并校验副本。HDFS 路径（包括具名快照）也按此方式处理。AM 和 worker 均使用这份副本。清理 staging 时会保留源文件。
 
 ### 权限
 
@@ -88,26 +78,15 @@ title: 配置参考
 | 容器本地化 | 使用应用凭据读取所声明的 HDFS 资源。选作作业的文件仅分发给 AM。 |
 | 恢复提交 | 读取原作业 ID 下的 checkpoint，并向新作业 ID 的目录写入 checkpoint。 |
 
-每个应用的暂存目录权限为 `0700`。可复用的发行包和持久化 checkpoint 应放在该目录之外。快照保留期由发布者管理。
+每个应用的暂存目录权限为 `0700`。请将发行包源文件和持久化 checkpoint 放在该目录之外。
 
 提交端将合并后的 Hadoop 配置写入权限为 `0600` 的 `hadoop-conf.xml`。YARN 会将该文件分发到 AM 和每个 worker。site XML 中的明文密钥和密码对这些容器内运行的代码可见。对于支持 Hadoop credential provider 的配置项，请将凭据存入 provider，并为应用身份授予读取权限。参见 [Hadoop CredentialProvider 指南](https://hadoop.apache.org/docs/r3.1.4/hadoop-project-dist/hadoop-common/CredentialProviderAPI.html)。
 
-## Kerberos
+## Hadoop 认证
 
-认证方式由 Hadoop 配置决定。在默认的 `simple` 模式下，提交端、AM 和 worker 使用当前有效 Hadoop 用户的短用户名。例如，网关进程以 `svc` 运行并设置 `HADOOP_USER_NAME=etl` 时，提交作业和创建 staging 的身份都是 `etl`。显式设置 `yarn.hadoop-user-name` 会为三者统一选择该用户。simple 模式会忽略 Kerberos 选项和 keytab 路径。
+YARN Application Mode 仅支持 `hadoop.security.authentication=simple`。若配置了其他认证方式或 `yarn.kerberos.*` 选项，客户端会在连接 ResourceManager 前报错。
 
-集群使用 `hadoop.security.authentication=kerberos` 时，在 Hadoop 配置中设置 `yarn.resourcemanager.principal`。可以使用已有的 `kinit` 票据，或在提交机的部署文件中同时指定以下两个选项。
-
-```hocon
-yarn.kerberos.principal = "seatunnel@EXAMPLE.COM"
-yarn.kerberos.keytab = "/etc/security/keytabs/seatunnel.keytab"
-```
-
-提交端只为 staging 所在的文件系统申请 delegation token。AM 将 HDFS token 转交 worker，自身保留与 ResourceManager 通信的 token。如果 checkpoint 位于另一个启用 Kerberos 的 HDFS nameservice，需要单独提供该 nameservice 的凭据，或将 checkpoint 放到 staging 所在文件系统中本次应用目录以外的位置。
-
-keytab 仅保存在提交机上。ResourceManager 可在 `dfs.namenode.delegation.token.max-lifetime` 指定的期限内为 HDFS token 续期（Hadoop 3.1.4 默认为七天）。达到期限后，依赖此 token 的运行中作业将失去 HDFS 访问权限，后续 checkpoint 写入也会失败。对于运行时间更长的流作业，应在到期前安排使用新凭据从 checkpoint 恢复提交。查询和取消作业时使用有权限的 Hadoop 身份。
-
-集成测试已覆盖两种提交端登录方式，以及安全 HDFS 上的凭据续期和转交。完整的 YARN 应用测试使用 simple 认证。在启用 Kerberos 的 YARN 集群上投入生产前，请验证作业的完整生命周期。
+提交端、AM 和 worker 使用当前有效 Hadoop 用户的短用户名。例如，网关进程以 `svc` 运行并设置 `HADOOP_USER_NAME=etl` 时，提交作业和创建 staging 的身份都是 `etl`。设置 `yarn.hadoop-user-name` 可为三者统一指定用户。
 
 ## 调度
 

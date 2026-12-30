@@ -15,7 +15,7 @@ Use it when YARN already manages compute resources and you do not want to deploy
 | --- | --- | --- |
 | Application master | One AM container | Start the Zeta master, request workers, submit the job, and coordinate cleanup |
 | Worker | N regular containers | Join the isolated Hazelcast cluster and provide fixed task slots |
-| Staging | HDFS or another shared filesystem | Store the archive manifest, job and Hadoop configuration, and any application-private archive copy |
+| Staging | HDFS or another shared filesystem | Store the archive manifest, job and Hadoop configuration, and the application-private archive copy |
 | Checkpoint | HDFS or a supported object store | Preserve recoverable job state outside the application |
 
 Losing the ApplicationMaster or any worker fails the current application. The YARN application has one attempt and does not replace the master or workers. A new application can restore from a durable checkpoint.
@@ -28,21 +28,21 @@ Losing the ApplicationMaster or any worker fails the current application. The YA
 | Job configuration | Submit a local job with `-c`, or use a local, HDFS or inline job file for the AM. |
 | Runtime files | The AM and workers share a localized distribution, shipped files, environment and logging. JVM options and Hazelcast files can differ by role. |
 | Scheduling | Select the queue, priority, tags, AM and worker node labels, and application lifetime. |
-| Authentication | Use simple authentication, an existing Kerberos ticket or a submitter-local keytab according to the Hadoop cluster settings. |
+| Authentication | Hadoop simple authentication only. |
 | Recovery | Submit a new application using an earlier Zeta job ID and durable checkpoint storage. |
 
 The optional AM Web UI and REST API are available for the lifetime of a running application. The port belongs to the chosen NodeManager host. See [Master HTTP endpoint](configuration.md#master-http-endpoint) for direct and proxied access.
 
 ## Prerequisites
 
-- Reachable YARN ResourceManager and NodeManagers, plus HDFS using simple or Kerberos authentication.
+- Reachable YARN ResourceManager and NodeManagers, plus HDFS with simple authentication.
 - Permission to submit to the target queue and write to the staging directory.
 - Linux or Unix NodeManagers with a compatible Java version.
 - Hazelcast TCP and Zeta execution connectivity between AM and worker containers.
 - Hadoop configuration containing `core-site.xml`, `hdfs-site.xml`, and `yarn-site.xml`.
 - A distribution containing the YARN provider and every connector, format, transform, and driver required by the job.
 
-A multi-node YARN deployment requires a shared staging filesystem such as HDFS. For secure clusters, see [Kerberos configuration](configuration.md#kerberos).
+A multi-node YARN deployment requires a shared staging filesystem such as HDFS.
 
 ## Recommended reading order
 

@@ -20,7 +20,6 @@ package org.apache.seatunnel.resource.yarn.launch.decorators;
 import org.apache.seatunnel.resource.yarn.launch.resources.YarnContainerSpec;
 import org.apache.seatunnel.resource.yarn.launch.resources.YarnLocalResource;
 
-import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 
@@ -29,7 +28,7 @@ import java.util.List;
  */
 abstract class AbstractYarnStepDecorator implements YarnStepDecorator<YarnLocalResource> {
     @Override
-    public YarnContainerSpec decorate(YarnContainerSpec spec) throws IOException {
+    public YarnContainerSpec decorate(YarnContainerSpec spec) {
         return spec;
     }
 

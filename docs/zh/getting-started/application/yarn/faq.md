@@ -47,7 +47,7 @@ yarn logs -applicationId application_0000000000000_0001
 | 作业失败后 staging 残留 | 使用原部署配置执行 `status` 触发重试清理，或按 application ID 检查私有 staging 目录 |
 | 找不到作业文件 | 使用 `-c` 或 `yarn.job-config-file`。提交端源文件的相对路径按当前工作目录解析。 |
 | 容器找不到配置文件 | 检查 `yarn.local-resources` 中的源文件和目标路径，确认运行选项指向同一 `files/…` 路径。 |
-| 安全 HDFS 拒绝访问 | 检查提交身份、HDFS 权限、token 有效期和 `yarn.resourcemanager.principal`。 |
+| HDFS 拒绝访问 | 检查实际使用的 Hadoop 用户是否有权读取源归档并写入 `yarn.staging-dir`。 |
 | 无法恢复 checkpoint | 历史 Zeta job ID、checkpoint 保留策略、存储权限和配置一致性 |
 
 ## 生命周期
@@ -63,4 +63,4 @@ yarn logs -applicationId application_0000000000000_0001
 - staging 目录保持提交用户私有，不要公开作业配置。
 - 不在日志中输出数据库密码、对象存储密钥或 token。
 - 使用底层 Hadoop 文件系统支持的 credential provider 或受保护的运行时配置。
-- Kerberos 集群需要有效的票据缓存或提交端 keytab，并需要配置 ResourceManager principal。详见 [Kerberos 配置](configuration.md#kerberos)。
+- 使用启用了 Hadoop simple 认证的集群。当前不支持 Kerberos。

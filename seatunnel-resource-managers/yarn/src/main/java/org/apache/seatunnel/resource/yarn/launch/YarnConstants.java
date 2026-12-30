@@ -125,15 +125,14 @@ public final class YarnConstants {
     /** Launcher argument prefix that passes the role-specific Hazelcast file to the JVM. */
     public static final String SYSPROP_HAZELCAST_CONFIG = "-D" + HAZELCAST_CONFIG_PROPERTY + "=";
 
-    /** JDK module access required by Hazelcast and Kerberos in AM and worker JVMs. */
+    /** JDK module access required by Hazelcast in AM and worker JVMs. */
     static final List<String> MANDATORY_JVM_MODULE_FLAGS =
             List.of(
                     "--add-opens=java.base/java.lang=ALL-UNNAMED",
                     "--add-opens=java.base/java.net=ALL-UNNAMED",
                     "--add-opens=java.base/java.nio=ALL-UNNAMED",
                     "--add-opens=java.base/java.util=ALL-UNNAMED",
-                    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
-                    "--add-exports=java.security.jgss/sun.security.krb5=ALL-UNNAMED");
+                    "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED");
 
     /** Routes Hazelcast logs through the container's Log4j2 configuration. */
     public static final String SYSPROP_HAZELCAST_LOGGING = "-Dhazelcast.logging.type=log4j2";

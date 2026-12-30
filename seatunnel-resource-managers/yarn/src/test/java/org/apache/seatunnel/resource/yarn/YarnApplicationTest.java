@@ -77,6 +77,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
@@ -521,7 +523,6 @@ class YarnApplicationTest {
             Path staging = uploader.getApplicationDir();
             ContainerLaunchContext master =
                     ApplicationMasterContainerFactory.create(
-                                    configuration,
                                     staging,
                                     YarnResourceRequirements.forMaster(
                                             deployment.getSpecification()),
@@ -1123,11 +1124,8 @@ class YarnApplicationTest {
     }
 
     @Test
-    void simpleSubmissionIgnoresKerberosOptions() throws Exception {
+    void simpleSubmissionUsesConfiguredUserWithoutTokens() throws Exception {
         Map<String, String> options = options();
-        options.put(
-                YarnOptions.KERBEROS_KEYTAB.key(),
-                temporary.toPath().resolve("absent.keytab").toString());
         options.put(YarnOptions.HADOOP_USER_NAME.key(), "simple-user");
         YarnClient client = client();
         YarnApplicationClusterDescriptor descriptor =
@@ -1167,8 +1165,7 @@ class YarnApplicationTest {
         YarnLocalResourceDescriptor localized = mock(YarnLocalResourceDescriptor.class);
         when(localized.getHome()).thenReturn("seatunnel/");
         YarnLaunchParameters parameters =
-                new YarnLaunchParameters(
-                        localConfiguration(), new Path("/staging"), "submitter", localized);
+                new YarnLaunchParameters(new Path("/staging"), "submitter", localized);
         YarnContainerSpec master =
                 new YarnContainerSpec(
                         EngineConfig.ClusterRole.MASTER,
@@ -1188,16 +1185,28 @@ class YarnApplicationTest {
     }
 
     @Test
-    void kerberosKeytabRequiresAMatchingPrincipal() {
+    void rejectsSecureHadoopConfigurationBeforeCreatingClient() {
         Configuration configuration = localConfiguration();
         configuration.set("hadoop.security.authentication", "kerberos");
-        assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        new YarnApplicationClusterDescriptor(
-                                configuration,
-                                Collections.singletonMap(
-                                        YarnOptions.KERBEROS_KEYTAB.key(), "submitter.keytab")));
+        IllegalArgumentException failure =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new YarnApplicationClusterDescriptor(configuration));
+        assertTrue(failure.getMessage().contains("hadoop.security.authentication=simple"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"yarn.kerberos.principal", "yarn.kerberos.keytab"})
+    void rejectsUnsupportedCredentialsInsteadOfIgnoringThem(String key) {
+        IllegalArgumentException failure =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                new YarnApplicationClusterDescriptor(
+                                        localConfiguration(),
+                                        Collections.singletonMap(key, "private-value")));
+        assertTrue(failure.getMessage().contains("yarn.kerberos"));
+        assertFalse(failure.getMessage().contains("private-value"));
     }
 
     private Configuration localConfiguration() {

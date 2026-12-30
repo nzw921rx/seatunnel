@@ -26,7 +26,6 @@ import org.apache.seatunnel.resource.yarn.launch.YarnConstants;
 import org.apache.seatunnel.resource.yarn.launch.YarnLaunchParameters;
 import org.apache.seatunnel.resource.yarn.launch.YarnLocalResourceDescriptor;
 import org.apache.seatunnel.resource.yarn.launch.decorators.ApplicationSpecificationDecorator;
-import org.apache.seatunnel.resource.yarn.launch.decorators.CredentialsDecorator;
 import org.apache.seatunnel.resource.yarn.launch.decorators.DistributionDecorator;
 import org.apache.seatunnel.resource.yarn.launch.decorators.EnvironmentDecorator;
 import org.apache.seatunnel.resource.yarn.launch.decorators.JvmOptionsDecorator;
@@ -37,7 +36,6 @@ import org.apache.seatunnel.resource.yarn.launch.resources.YarnContainerSpec;
 import org.apache.seatunnel.resource.yarn.launch.resources.YarnLocalResource;
 import org.apache.seatunnel.resource.yarn.launch.resources.YarnResourceRequirements;
 
-import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.yarn.api.records.ApplicationSubmissionContext;
 import org.apache.hadoop.yarn.api.records.ApplicationTimeoutType;
@@ -70,14 +68,12 @@ public final class ApplicationMasterContainerFactory {
                 new EnvironmentDecorator(),
                 new LoggingDecorator(),
                 new RuntimeConfigDecorator(settings),
-                new JvmOptionsDecorator(),
-                new CredentialsDecorator());
+                new JvmOptionsDecorator());
     }
 
     /**
      * Builds the AM launch context after the submitter has staged the application files.
      *
-     * @param configuration submitter's Hadoop configuration for acquiring staging credentials
      * @param staging qualified directory owned by this YARN application
      * @param requirements memory and virtual cores requested for the AM
      * @param localized registered files and runtime settings read from the staged manifest
@@ -85,13 +81,11 @@ public final class ApplicationMasterContainerFactory {
      * @return AM spec with its command, environment and local resources ready for submission
      */
     public static YarnContainerSpec create(
-            Configuration configuration,
             Path staging,
             YarnResourceRequirements requirements,
             YarnLocalResourceDescriptor localized,
             String user) {
-        YarnLaunchParameters parameters =
-                new YarnLaunchParameters(configuration, staging, user, localized);
+        YarnLaunchParameters parameters = new YarnLaunchParameters(staging, user, localized);
         YarnContainerSpec master =
                 new YarnContainerSpec(
                         ClusterRole.MASTER,
@@ -132,7 +126,7 @@ public final class ApplicationMasterContainerFactory {
      *
      * @param submission RM-allocated context with its application ID
      * @param deployment validated queue, placement and lifetime settings
-     * @param master AM spec with its local resources and credentials attached
+     * @param master AM spec with its local resources attached
      * @return the supplied submission context, ready for the YARN client
      */
     public static ApplicationSubmissionContext createSubmission(

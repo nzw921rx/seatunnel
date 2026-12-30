@@ -168,20 +168,6 @@ public final class YarnOptions {
                     .withDescription(
                             "Hadoop configuration directory; falls back to HADOOP_CONF_DIR.");
 
-    public static final Option<String> KERBEROS_PRINCIPAL =
-            Options.key("yarn.kerberos.principal")
-                    .stringType()
-                    .defaultValue("")
-                    .withDescription(
-                            "Kerberos principal used with yarn.kerberos.keytab on the submission host. Empty uses the current ticket cache.");
-
-    public static final Option<String> KERBEROS_KEYTAB =
-            Options.key("yarn.kerberos.keytab")
-                    .stringType()
-                    .defaultValue("")
-                    .withDescription(
-                            "Local keytab for the submission principal. Only the submitter reads this file.");
-
     public static final Option<String> STAGING_DIRECTORY =
             Options.key("yarn.staging-dir")
                     .stringType()

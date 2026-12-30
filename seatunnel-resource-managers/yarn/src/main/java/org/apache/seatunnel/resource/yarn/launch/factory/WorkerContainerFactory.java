@@ -23,7 +23,6 @@ import org.apache.seatunnel.resource.yarn.config.YarnContainerSettings;
 import org.apache.seatunnel.resource.yarn.launch.YarnLaunchParameters;
 import org.apache.seatunnel.resource.yarn.launch.YarnLocalResourceDescriptor;
 import org.apache.seatunnel.resource.yarn.launch.YarnLocalResources;
-import org.apache.seatunnel.resource.yarn.launch.decorators.CredentialsDecorator;
 import org.apache.seatunnel.resource.yarn.launch.decorators.DistributionDecorator;
 import org.apache.seatunnel.resource.yarn.launch.decorators.EnvironmentDecorator;
 import org.apache.seatunnel.resource.yarn.launch.decorators.JvmOptionsDecorator;
@@ -65,14 +64,12 @@ public final class WorkerContainerFactory {
                 new EnvironmentDecorator(),
                 new LoggingDecorator(),
                 new RuntimeConfigDecorator(settings),
-                new JvmOptionsDecorator(),
-                new CredentialsDecorator());
+                new JvmOptionsDecorator());
     }
 
     /**
      * Builds a worker launch spec from the application's staged files. The first launch reads file
-     * metadata from staging. Each launch gets its own environment, command and current filesystem
-     * credentials.
+     * metadata from staging. Each launch gets its own environment and command.
      *
      * @param clusterName Hazelcast cluster name for this application
      * @param masterAddress master endpoint the worker joins
@@ -91,8 +88,7 @@ public final class WorkerContainerFactory {
             String masterDistributionHome)
             throws IOException {
         YarnLocalResourceDescriptor resources = resources();
-        YarnLaunchParameters parameters =
-                new YarnLaunchParameters(configuration, staging, user, resources);
+        YarnLaunchParameters parameters = new YarnLaunchParameters(staging, user, resources);
         YarnContainerSpec container =
                 new YarnContainerSpec(
                         ClusterRole.WORKER,
