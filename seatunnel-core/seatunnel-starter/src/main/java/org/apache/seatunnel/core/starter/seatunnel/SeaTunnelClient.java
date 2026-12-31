@@ -17,18 +17,24 @@
 
 package org.apache.seatunnel.core.starter.seatunnel;
 
+import org.apache.seatunnel.shade.org.apache.commons.lang3.StringUtils;
 import org.apache.seatunnel.shade.org.apache.commons.lang3.exception.ExceptionUtils;
 
 import org.apache.seatunnel.common.constants.EngineType;
+import org.apache.seatunnel.common.exception.CommonErrorCode;
 import org.apache.seatunnel.core.starter.SeaTunnel;
 import org.apache.seatunnel.core.starter.command.Command;
+import org.apache.seatunnel.core.starter.enums.MasterType;
 import org.apache.seatunnel.core.starter.enums.OutputFormat;
 import org.apache.seatunnel.core.starter.exception.CommandException;
 import org.apache.seatunnel.core.starter.seatunnel.args.ClientCommandArgs;
+import org.apache.seatunnel.core.starter.seatunnel.command.ClientExecuteCommand;
 import org.apache.seatunnel.core.starter.seatunnel.command.SeaTunnelConfValidateCommand;
 import org.apache.seatunnel.core.starter.utils.CommandLineUtils;
 
 import lombok.extern.slf4j.Slf4j;
+
+import java.io.File;
 
 @Slf4j
 public class SeaTunnelClient {
@@ -45,6 +51,11 @@ public class SeaTunnelClient {
                         HELP_EXIT_CODE);
         try {
             Command<?> command = clientCommandArgs.buildCommand();
+            if (command instanceof ClientExecuteCommand
+                    && !validateLocalJobConfig(clientCommandArgs)) {
+                System.exit(1);
+                return;
+            }
             if (clientCommandArgs.getOutputFormat() == OutputFormat.JSON
                     && command instanceof SeaTunnelConfValidateCommand) {
                 int exitCode = ((SeaTunnelConfValidateCommand) command).executeForExitCode();
@@ -58,5 +69,28 @@ public class SeaTunnelClient {
             log.error("Exception StackTrace: {}", ExceptionUtils.getStackTrace(e));
             System.exit(1);
         }
+    }
+
+    /** Report input mistakes before starting the embedded member or connecting a client. */
+    private static boolean validateLocalJobConfig(ClientCommandArgs args) {
+        if (args.getMasterType() != MasterType.LOCAL || args.hasJobControlOptions()) {
+            return true;
+        }
+        if (StringUtils.isBlank(args.getConfigFile())) {
+            System.err.println("Specify a local job configuration file with -c or --config.");
+            return false;
+        }
+        File config = new File(args.getConfigFile());
+        if (!config.exists()) {
+            System.err.printf(
+                    "[%s] Local job configuration file '%s' does not exist. Check the path passed to -c or --config.%n",
+                    CommonErrorCode.FILE_NOT_EXISTED.getCode(), config);
+            return false;
+        }
+        if (!config.isFile() || !config.canRead()) {
+            System.err.printf("'%s' must be a readable job configuration file.%n", config);
+            return false;
+        }
+        return true;
     }
 }

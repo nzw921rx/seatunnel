@@ -313,9 +313,18 @@ public class ClientCommandArgs extends AbstractCommandArgs {
         }
         if (restoreJobId != null
                 || restoreWithCheckpointJobId != null
-                || savePointJobId != null
                 || checkConfig
-                || listJob
+                || hasJobControlOptions()
+                || encrypt
+                || decrypt) {
+            throw new ParameterException(
+                    "Sample dry-run mode cannot be combined with validation, job control, restore, savepoint, encryption, or decryption options.");
+        }
+    }
+
+    /** Job control commands address existing jobs and do not submit a configuration file. */
+    public boolean hasJobControlOptions() {
+        return listJob
                 || getRunningJobMetrics
                 || jobId != null
                 || cancelJobId != null
@@ -323,11 +332,7 @@ public class ClientCommandArgs extends AbstractCommandArgs {
                 || metricsJobId != null
                 || checkpointOverviewJobId != null
                 || checkpointHistoryJobId != null
-                || encrypt
-                || decrypt) {
-            throw new ParameterException(
-                    "Sample dry-run mode cannot be combined with validation, job control, restore, savepoint, encryption, or decryption options.");
-        }
+                || savePointJobId != null;
     }
 
     private void validateSampleOptions() {

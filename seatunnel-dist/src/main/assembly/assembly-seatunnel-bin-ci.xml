@@ -126,6 +126,12 @@
     </fileSets>
 
     <files>
+        <!-- Match the streaming template suffix while keeping the original batch path. -->
+        <file>
+            <source>../config/v2.batch.config.template</source>
+            <outputDirectory>/config</outputDirectory>
+            <destName>v2.batch.conf.template</destName>
+        </file>
         <file>
             <source>../plugin-mapping.properties</source>
             <outputDirectory>/connectors</outputDirectory>

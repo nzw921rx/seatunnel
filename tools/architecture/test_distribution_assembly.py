@@ -64,6 +64,28 @@ class DistributionMetadataTest(unittest.TestCase):
                     for file_set in file_sets
                 ), f"{descriptor.name} must ship config/plugin_config")
 
+    def test_binary_distributions_include_local_example_templates(self):
+        """Keep the original batch template and ship the .conf alias from the same source."""
+        batch = "config/v2.batch.config.template"
+        for suffix in ("-ci", ""):
+            descriptor = ASSEMBLY_ROOT / f"assembly-seatunnel-bin{suffix}.xml"
+            with self.subTest(descriptor=descriptor.name):
+                root, namespace = self.read_descriptor(descriptor)
+                for path in (batch, "config/v2.streaming.conf.template"):
+                    self.assertTrue((REPO_ROOT / path).is_file())
+                    self.assertTrue(any(
+                        file_set.findtext("a:directory", namespaces=namespace) == "../"
+                        and file_set.findtext("a:outputDirectory", ".", namespace) in (".", "/")
+                        and self.selects_file(file_set, path, namespace)
+                        for file_set in root.findall("a:fileSets/a:fileSet", namespace)
+                    ), f"{descriptor.name} must ship {path}")
+                self.assertTrue(any(
+                    file.findtext("a:source", namespaces=namespace) == f"../{batch}"
+                    and file.findtext("a:outputDirectory", "", namespace).strip("/") == "config"
+                    and file.findtext("a:destName", namespaces=namespace) == "v2.batch.conf.template"
+                    for file in root.findall("a:files/a:file", namespace)
+                ), f"{descriptor.name} must ship config/v2.batch.conf.template")
+
     def test_ci_assembly_routes_registered_connector_jars(self):
         """Verify all expected CI connector JARs are routed to the connectors directory."""
         descriptor = ASSEMBLY_ROOT / "assembly-seatunnel-bin-ci.xml"

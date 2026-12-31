@@ -29,18 +29,49 @@ import org.apache.seatunnel.core.starter.utils.CommandLineUtils;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import com.beust.jcommander.ParameterException;
 
 import java.io.FileNotFoundException;
 import java.net.URISyntaxException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 
 import static com.github.stefanbirkner.systemlambda.SystemLambda.catchSystemExit;
+import static com.github.stefanbirkner.systemlambda.SystemLambda.tapSystemErrNormalized;
 import static org.apache.seatunnel.api.options.ConnectorCommonOptions.PLUGIN_NAME;
 import static org.apache.seatunnel.core.starter.constants.SeaTunnelStarterConstants.USAGE_EXIT_CODE;
 
 public class ClientCommandArgsTest {
+    @Test
+    public void testMissingLocalConfigExitsBeforeEngineStartup(@TempDir Path directory)
+            throws Exception {
+        String missing = directory.resolve("missing.conf").toString();
+        String[] args = {"-c", missing, "-m", "local"};
+        try (MockedStatic<SeaTunnel> engine = Mockito.mockStatic(SeaTunnel.class)) {
+            String message =
+                    tapSystemErrNormalized(
+                            () ->
+                                    Assertions.assertEquals(
+                                            1, catchSystemExit(() -> SeaTunnelClient.main(args))));
+            engine.verifyNoInteractions();
+            Assertions.assertEquals(1, message.lines().count(), message);
+            Assertions.assertTrue(message.contains("COMMON-22"), message);
+            Assertions.assertTrue(message.contains(missing), message);
+        }
+    }
+
+    @Test
+    public void testLocalJobControlDoesNotRequireConfig() throws Exception {
+        try (MockedStatic<SeaTunnel> engine = Mockito.mockStatic(SeaTunnel.class)) {
+            SeaTunnelClient.main(new String[] {"--master", "local", "--list"});
+            engine.verify(() -> SeaTunnel.run(Mockito.any(ClientExecuteCommand.class)));
+        }
+    }
+
     @Test
     public void testExecuteClientCommandArgsWithPluginName()
             throws FileNotFoundException, URISyntaxException {
