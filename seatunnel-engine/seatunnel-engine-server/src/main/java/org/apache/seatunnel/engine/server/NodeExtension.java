@@ -79,6 +79,12 @@ public class NodeExtension extends DefaultNodeExtension {
     }
 
     @Override
+    public void beforeJoin() {
+        super.beforeJoin();
+        seaTunnelServer.checkLocalStartup();
+    }
+
+    @Override
     public void afterStart() {
         super.afterStart();
         extCommon.afterStart();

@@ -25,6 +25,7 @@ import org.apache.seatunnel.engine.common.config.SeaTunnelConfig;
 import org.apache.seatunnel.engine.common.config.server.ServerConfigOptions;
 import org.apache.seatunnel.engine.common.exception.SeaTunnelEngineException;
 import org.apache.seatunnel.engine.common.exception.SeaTunnelEngineRetryableException;
+import org.apache.seatunnel.engine.common.runtime.ExecutionMode;
 import org.apache.seatunnel.engine.core.classloader.ClassLoaderService;
 import org.apache.seatunnel.engine.core.classloader.DefaultClassLoaderService;
 import org.apache.seatunnel.engine.server.checkpoint.monitor.CheckpointMonitorService;
@@ -102,6 +103,7 @@ public class SeaTunnelServer
     @Getter private TaskExecutionService taskExecutionService;
     @Getter private ClassLoaderService classLoaderService;
     private CoordinatorService coordinatorService;
+    private Throwable localStartupFailure;
     @Getter private CheckpointService checkpointService;
     @Getter private CheckpointMonitorService checkpointMonitorService;
     @Getter private ScheduledExecutorService monitorService;
@@ -162,9 +164,30 @@ public class SeaTunnelServer
 
     @Override
     public void init(NodeEngine engine, Properties hzProperties) {
-        this.nodeEngine = (NodeEngineImpl) engine;
-        this.clusterObservabilityService =
-                new ClusterObservabilityService(((NodeEngineImpl) engine).getNode());
+        try {
+            initServices((NodeEngineImpl) engine);
+        } catch (Throwable failure) {
+            // Hazelcast logs ManagedService.init failures and continues starting the member.
+            // A local client has no other coordinator to submit to.
+            if (coordinatorService == null
+                    && seaTunnelConfig.getEngineConfig().getMode() == ExecutionMode.LOCAL) {
+                localStartupFailure = failure;
+            }
+            throw failure;
+        }
+    }
+
+    /** Propagates a failed local bootstrap before Hazelcast joins and accepts requests. */
+    void checkLocalStartup() {
+        if (localStartupFailure != null) {
+            throw new SeaTunnelEngineException(
+                    "Failed to initialize the local SeaTunnel coordinator", localStartupFailure);
+        }
+    }
+
+    private void initServices(NodeEngineImpl engine) {
+        this.nodeEngine = engine;
+        this.clusterObservabilityService = new ClusterObservabilityService(engine.getNode());
         BaseService.retainRunningJobDagJsonCache();
         // TODO Determine whether to execute there method on the master node according to the deploy
         // type
@@ -193,7 +216,7 @@ public class SeaTunnelServer
             startMaster();
         }
 
-        seaTunnelHealthMonitor = new SeaTunnelHealthMonitor(((NodeEngineImpl) engine).getNode());
+        seaTunnelHealthMonitor = new SeaTunnelHealthMonitor(engine.getNode());
 
         // task log manager service
         if (seaTunnelConfig.getEngineConfig().getTelemetryConfig() != null
@@ -298,7 +321,9 @@ public class SeaTunnelServer
         }
 
         MetadataProviderManager.closeProviders();
-        engineContext.close();
+        if (engineContext != null) {
+            engineContext.close();
+        }
     }
 
     @Override

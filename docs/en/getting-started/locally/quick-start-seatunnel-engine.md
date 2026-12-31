@@ -116,6 +116,10 @@ cd apache-seatunnel-3.1.0
 bin\seatunnel.cmd --config config\v2.batch.config.template -m local
 ```
 
+For a streaming job, run `./bin/seatunnel.sh -c config/v2.streaming.conf.template -m local` from the same directory. The batch template ends in `.config.template` and the streaming template ends in `.conf.template`.
+
+If you see `COMMON-22`, check the file name and your working directory. If the local coordinator fails to initialize, SeaTunnel stops before submitting the job. Follow the `Caused by` chain to find the startup error.
+
 **See The Output**: When you run the command, you can see its output in your console. This
 is a sign to determine whether the command ran successfully or not.
 

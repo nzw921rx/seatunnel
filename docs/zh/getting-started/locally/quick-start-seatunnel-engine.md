@@ -116,6 +116,10 @@ cd apache-seatunnel-3.1.0
 bin\seatunnel.cmd --config config\v2.batch.config.template -m local
 ```
 
+要运行流处理示例，请在同一目录执行 `./bin/seatunnel.sh -c config/v2.streaming.conf.template -m local`。批处理模板以 `.config.template` 结尾，流处理模板以 `.conf.template` 结尾。
+
+如果出现 `COMMON-22`，请检查文件名和当前工作目录。如果本地协调器初始化失败，SeaTunnel 会在提交作业前退出。请沿着异常堆栈中的 `Caused by` 查找启动失败的原因。
+
 **查看输出**: 当您运行该命令时，您可以在控制台中看到它的输出。您可以认为这是命令运行成功或失败的标志。
 
 SeaTunnel控制台将会打印一些如下日志信息:

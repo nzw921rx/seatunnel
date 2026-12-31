@@ -20,6 +20,9 @@ package org.apache.seatunnel.engine.e2e;
 import org.apache.seatunnel.engine.client.SeaTunnelClient;
 import org.apache.seatunnel.engine.common.config.ConfigProvider;
 import org.apache.seatunnel.engine.common.config.SeaTunnelConfig;
+import org.apache.seatunnel.engine.common.config.server.CheckpointStorageConfig;
+import org.apache.seatunnel.engine.common.exception.SeaTunnelEngineException;
+import org.apache.seatunnel.engine.common.runtime.ExecutionMode;
 import org.apache.seatunnel.engine.server.SeaTunnelServerStarter;
 
 import org.junit.jupiter.api.Assertions;
@@ -27,6 +30,8 @@ import org.junit.jupiter.api.Test;
 
 import com.hazelcast.client.config.ClientConfig;
 import com.hazelcast.config.Config;
+import com.hazelcast.core.Hazelcast;
+import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.instance.impl.HazelcastInstanceImpl;
 
 import java.util.Collections;
@@ -35,6 +40,33 @@ import java.util.Map;
 public class LocalModeIT {
 
     SeaTunnelConfig seaTunnelConfig = ConfigProvider.locateAndGetSeaTunnelConfig();
+
+    @Test
+    public void localStartupPreservesCheckpointStorageFailure() {
+        String instanceName = "local-startup-failure";
+        seaTunnelConfig.getEngineConfig().setMode(ExecutionMode.LOCAL);
+        CheckpointStorageConfig storage = new CheckpointStorageConfig();
+        storage.setStorage("missing-test-storage");
+        seaTunnelConfig.getEngineConfig().getCheckpointConfig().setStorage(storage);
+
+        try {
+            SeaTunnelEngineException failure =
+                    Assertions.assertThrows(
+                            SeaTunnelEngineException.class,
+                            () ->
+                                    SeaTunnelServerStarter.createHazelcastInstance(
+                                            seaTunnelConfig, instanceName));
+            Assertions.assertInstanceOf(SeaTunnelEngineException.class, failure.getCause());
+            Assertions.assertTrue(
+                    failure.getCause().getMessage().contains("CheckpointStorageFactory"));
+            Assertions.assertNull(Hazelcast.getHazelcastInstanceByName(instanceName));
+        } finally {
+            HazelcastInstance member = Hazelcast.getHazelcastInstanceByName(instanceName);
+            if (member != null) {
+                member.shutdown();
+            }
+        }
+    }
 
     @Test
     public void localModeWithPortNotInDefaultRange() {
