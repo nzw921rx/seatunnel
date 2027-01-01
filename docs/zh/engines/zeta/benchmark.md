@@ -231,6 +231,7 @@ JVM 设置应保持一致。
 | `pr_number` | Candidate PR 的数字编号；留空则只测试 Baseline。 |
 | `benchmarks` | 选择预设的测试套件或测试项。 |
 | `custom_benchmarks` | 可选，填写精确方法 `<benchmark-method>$`；填写后覆盖 `benchmarks`。 |
+| `enable_gc` | 为每轮运行启用 JMH GC Profiler。默认关闭，定时任务保持关闭。 |
 
 Baseline 和 Candidate 必须包含相同的测试方法与 Fixture，否则结果无法配对。不要使用 `.*`
 做日常 PR 对比，它会运行全部方法和参数组合；只选择改动影响的操作即可。
@@ -242,6 +243,10 @@ Baseline → Candidate → Candidate → Baseline
 ```
 
 Java 11 和 Java 17 分别执行这组对比，报告汇总每个版本的两轮结果。
+
+开启 `enable_gc` 后，报告还会对比每次操作分配的字节数、分配速率、GC 次数和 GC 耗时。
+每格显示基线与候选版本的中位数和变化百分比，正值表示增加。判断分配效率时优先看
+Alloc/op。采集指标可能影响计时，确认性能变化时请关闭采集再复测。
 
 运行完成后，确认 Job 已执行到 JMH 测量，并核对 Summary 中的 SHA、方法和参数。各字段及
 变化公式见[对比报告指标](#对比报告指标)；结论不明确时应重新运行。原始 JMH JSON、标准化

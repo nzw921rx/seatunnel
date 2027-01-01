@@ -171,6 +171,23 @@ class SaveJmhResultTest(unittest.TestCase):
 
             report = json.loads(output.read_text(encoding="utf-8"))
 
+            results = json.loads(jmh.read_text(encoding="utf-8"))
+            results[0]["secondaryMetrics"] = {
+                "gc.alloc.rate.norm": {"score": 64.0, "scoreUnit": "B/op"},
+                "gc.time": {"score": "NaN", "scoreUnit": "ms"},
+                "other": {"score": 1.0},
+            }
+            jmh.write_text(json.dumps(results), encoding="utf-8")
+            with mock.patch.object(sys, "argv", arguments):
+                save_jmh_result.main()
+            profiled = json.loads(output.read_text(encoding="utf-8"))
+
+        gc = profiled.pop("gc_metrics")[0]
+        self.assertEqual(report, profiled)
+        self.assertEqual("org.apache.seatunnel.Queue.publish", gc["benchmark"])
+        self.assertEqual(64.0, gc["metrics"]["gc.alloc.rate.norm"]["value"])
+        self.assertIsNone(gc["metrics"]["gc.time"]["value"])
+        self.assertNotIn("other", gc["metrics"])
         self.assertEqual(save_jmh_result.SCHEMA_VERSION, report["schema_version"])
         self.assertEqual("2026-08-31T00:00:00+00:00", report["generated_at"])
         self.assertEqual("abc123", report["source"]["commit"])

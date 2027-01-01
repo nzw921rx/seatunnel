@@ -25,6 +25,8 @@ import math
 import pathlib
 import statistics
 
+from profile_report import gc_metrics
+
 
 SCHEMA_VERSION = 1
 PIPELINE_METRICS = (
@@ -266,6 +268,10 @@ def main():
         "metrics": jmh_metrics(jmh_results) + pipeline,
         "pipeline_correctness": correctness,
     }
+    # Keep schema v1 and its primary scores unchanged for unprofiled runs.
+    gc = gc_metrics(jmh_results)
+    if gc:
+        report["gc_metrics"] = gc
 
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
     with args.output_json.open("w", encoding="utf-8") as handle:

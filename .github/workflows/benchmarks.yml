@@ -57,6 +57,11 @@ on:
         description: 'Optional trusted PR to compare. The workflow executes its code.'
         required: false
         type: string
+      enable_gc:
+        description: 'Collect allocation and GC metrics with the JMH GC profiler. Profiling may affect scores.'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,6 +87,7 @@ jobs:
       CUSTOM_BENCHMARKS: ${{ github.event.inputs.custom_benchmarks || '' }}
       JAVA_VERSION: ${{ matrix.java-version }}
       PR_NUMBER: ${{ github.event.inputs.pr_number || '' }}
+      ENABLE_GC: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_gc }}
       SEATUNNEL_REF: ${{ github.event.inputs.seatunnel_ref || 'dev' }}
     steps:
       - name: Checkout benchmark driver

@@ -229,17 +229,8 @@ def format_number(value):
     return "{:.6f}".format(value)
 
 
-def gc_report_lines(metrics):
-    """Return GC/allocation Markdown lines, or no section when metrics are unavailable."""
-    if not metrics:
-        return []
-    lines = [
-        "### GC and allocation metrics",
-        "",
-        "These values come from JMH's GC profiler and cover measurement iterations only. "
-        "The primary JMH Score from a profiled run is diagnostic and is not compared with "
-        "normal benchmark results.",
-        "",
+def gc_metric_notes():
+    return [
         "- **Alloc/op (B/op):** average bytes allocated per benchmark operation. This is the "
         "most direct allocation-efficiency metric; lower is generally better.",
         "- **Alloc rate (MB/sec):** average allocation throughput. It depends on both bytes "
@@ -254,6 +245,21 @@ def gc_report_lines(metrics):
         "Compare these values only when the JVM, collector, heap settings, benchmark selector, "
         "and JMH fork/warmup/measurement settings are the same. Capture JFR separately when "
         "collection phases and pause details are needed.",
+    ]
+
+
+def gc_report_lines(metrics):
+    """Return GC/allocation Markdown lines, or no section when metrics are unavailable."""
+    if not metrics:
+        return []
+    lines = [
+        "### GC and allocation metrics",
+        "",
+        "These values come from JMH's GC profiler and cover measurement iterations only. "
+        "The primary JMH Score from a profiled run is diagnostic and is not compared with "
+        "normal benchmark results.",
+        "",
+        *gc_metric_notes(),
         "",
         "| Benchmark | Parameters | Alloc/op | Alloc rate | GC count | GC time |",
         "| --- | --- | ---: | ---: | ---: | ---: |",

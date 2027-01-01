@@ -112,6 +112,64 @@ class RegressionReportTest(unittest.TestCase):
 
         self.assertIn("+20.00%", markdown)
 
+    def test_gc_comparison_shows_allocation_growth_with_unchanged_score(self):
+        baseline = [self.profiled("dev", 10), self.profiled("dev", 30)]
+        candidate = [self.profiled("pr", 25), self.profiled("pr", 55)]
+        markdown = "\n".join(regression_report.comparison_lines(baseline, candidate))
+
+        self.assertIn("100.000 | 100.000 | +0.00%", markdown)
+        self.assertIn("GC profiler enabled for both revisions", markdown)
+        self.assertIn("GC and allocation comparison", markdown)
+        self.assertIn("20.000 → 40.000 (+100.00%)", markdown)
+        self.assertIn("5.000 → 5.000 (+0.00%)", markdown)
+        self.assertIn("0.000000 → 0.000000 (n/a)", markdown)
+        self.assertIn("10.000 → 5.000 (-50.00%)", markdown)
+
+    def test_gc_comparison_skips_missing_or_incompatible_values(self):
+        baseline = self.profiled("dev", 16)
+        candidate = self.profiled("pr", 32)
+        metrics = candidate["gc_metrics"][0]["metrics"]
+        metrics["gc.alloc.rate.norm"]["unit"] = "KB/op"
+        metrics["gc.time"]["value"] = None
+        metrics["gc.count"]["value"] = 3
+        markdown = "\n".join(regression_report.gc_comparison_lines([baseline], [candidate]))
+
+        self.assertIn("16.000 → n/a (n/a)", markdown)
+        self.assertIn("0.000000 → 3.000 (n/a)", markdown)
+        self.assertIn("10.000 → n/a (n/a)", markdown)
+
+    def test_gc_comparison_handles_old_reports_and_unmatched_parameters(self):
+        old = self.report("dev", self.jmh_metric(100, "ops/s"))
+        current = self.profiled("pr", 16)
+        self.assertNotIn("GC", "\n".join(regression_report.comparison_lines([old], [old])))
+        self.assertIn("Alloc/op", "\n".join(regression_report.report_lines(current)))
+        mixed = "\n".join(regression_report.comparison_lines([old], [current]))
+        self.assertIn("Only some runs include GC metrics", mixed)
+        self.assertIn("n/a → 16.000 (n/a)", mixed)
+
+        other = self.profiled("dev", 32)
+        other["gc_metrics"][0]["params"] = {"capacity": "2048"}
+        markdown = "\n".join(regression_report.gc_comparison_lines([other], [current]))
+        self.assertIn("`capacity=1024` | n/a → 16.000 (n/a)", markdown)
+        self.assertIn("`capacity=2048` | 32.000 → n/a (n/a)", markdown)
+
+    def profiled(self, ref, allocation):
+        metric = self.jmh_metric(100, "ops/s")
+        report = self.report(ref, metric)
+        report["gc_metrics"] = [
+            {
+                "benchmark": metric["benchmark"],
+                "params": metric["params"],
+                "metrics": {
+                    "gc.alloc.rate.norm": {"value": allocation, "unit": "B/op"},
+                    "gc.alloc.rate": {"value": 5, "unit": "MB/sec"},
+                    "gc.count": {"value": 0, "unit": "counts"},
+                    "gc.time": {"value": 10 if ref == "dev" else 5, "unit": "ms"},
+                },
+            }
+        ]
+        return report
+
     def test_report_explains_score_error_and_cv(self):
         metric = self.jmh_metric(100.0, "ops/s")
         metric.update({"score_error": 5.0, "sample_standard_deviation": 10.0})

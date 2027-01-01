@@ -40,6 +40,8 @@ class RunBenchmarksTest(unittest.TestCase):
             "BENCHMARKS",
             "BENCHMARK_SUITE",
             "CUSTOM_BENCHMARKS",
+            "ENABLE_GC",
+            "GITHUB_STEP_SUMMARY",
             "PR_NUMBER",
         ):
             self.environment.pop(name, None)
@@ -149,6 +151,54 @@ class RunBenchmarksTest(unittest.TestCase):
         self.assertNotIn(
             "run: bash baseline/tools/benchmarks/run_benchmarks.sh", workflow
         )
+
+    def test_gc_profiler_is_opt_in_on_both_sides_of_a_pr(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        gc_input = workflow.split("      enable_gc:\n", 1)[1].split("permissions:", 1)[0]
+        self.assertIn("type: boolean", gc_input)
+        self.assertIn("default: false", gc_input)
+        self.assertIn(
+            "ENABLE_GC: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_gc }}",
+            workflow,
+        )
+
+        (self.workspace / "candidate").mkdir()
+        commands = self.workspace / "commands"
+        # Record the JMH invocations and let the real report scripts process empty results.
+        for name, body in {
+            "git": "echo test-commit",
+            "lscpu": "echo 'Model name: test'",
+            "java": """
+                if [[ "$1" == -version ]]; then exit 0; fi
+                echo "${PWD##*/} $*" >> "$GITHUB_WORKSPACE/commands"
+                while [[ "$1" != -rff ]]; do shift; done
+                echo '[]' > "$2"
+            """,
+        }.items():
+            command = self.workspace / name
+            command.write_text("#!/usr/bin/env bash\nset -eu\n" + body, encoding="utf-8")
+            command.chmod(0o755)
+        env = dict(self.environment, JAVA_VERSION="17", PR_NUMBER="123")
+        env["PATH"] = str(self.workspace) + os.pathsep + env["PATH"]
+        for enabled in (None, "false", "true"):
+            with self.subTest(enabled=enabled):
+                if enabled is not None:
+                    env["ENABLE_GC"] = enabled
+                commands.write_text("", encoding="utf-8")
+                subprocess.run(
+                    ["bash", str(SCRIPT)],
+                    cwd=self.workspace,
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    check=True,
+                )
+                runs = commands.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(
+                    ["baseline", "candidate", "candidate", "baseline"],
+                    [run.split()[0] for run in runs],
+                )
+                for run in runs:
+                    self.assertEqual(1 if enabled == "true" else 0, run.count("-prof gc"))
 
     def test_driver_does_not_load_tools_or_suites_from_baseline(self):
         script = SCRIPT.read_text(encoding="utf-8")

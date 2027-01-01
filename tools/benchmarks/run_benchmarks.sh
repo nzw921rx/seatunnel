@@ -135,6 +135,12 @@ fi
 benchmark_cpu_model=$(awk -F: '/model name/ {sub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo)
 benchmark_memory_kib=$(awk '/MemTotal/ {print $2; exit}' /proc/meminfo)
 
+# Use the same profiler for every fork, including both sides of a PR comparison.
+profiler_arguments=()
+if [[ "${ENABLE_GC:-false}" == "true" ]]; then
+    profiler_arguments=(-prof gc)
+fi
+
 run_benchmark() {
     local checkout_dir="$1"
     local label="$2"
@@ -152,6 +158,7 @@ run_benchmark() {
         cd "${checkout_dir}"
         java -Dseatunnel.benchmark.result.dir="${pipeline_dir}" \
             -jar seatunnel-benchmarks/target/benchmarks.jar "${benchmark_regex}" \
+            "${profiler_arguments[@]}" \
             -f "${forks}" \
             -wi 3 \
             -i 5 \

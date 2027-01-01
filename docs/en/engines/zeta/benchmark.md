@@ -243,6 +243,7 @@ Open GitHub Actions, select `Benchmarks`, and choose `Run workflow`:
 | `pr_number` | Numeric ID of the candidate PR; leave empty to run only the baseline. |
 | `benchmarks` | Select a predefined benchmark suite or test. |
 | `custom_benchmarks` | Optionally enter one exact method, `<benchmark-method>$`; this overrides `benchmarks`. |
+| `enable_gc` | Enable the JMH GC profiler for every run. Off by default. Scheduled runs remain unprofiled. |
 
 Baseline and Candidate must contain the same benchmark method and fixtures, or their results cannot
 be paired. Avoid `.*` for routine PR comparisons because it runs every method and parameter
@@ -257,6 +258,11 @@ Baseline → Candidate → Candidate → Baseline
 
 Java 11 and Java 17 run this comparison separately, and the report summarizes two runs of each
 revision.
+
+With `enable_gc`, the report also compares bytes allocated per operation, allocation rate,
+GC count and GC time. Each cell shows the baseline and candidate medians and the percentage
+change. A positive change means an increase. Use Alloc/op to check allocation efficiency.
+Profiling can affect timing, so confirm performance changes with profiling off.
 
 After the run, confirm that the job reached JMH measurement and verify the SHAs, method, and
 parameters in the summary. See [Comparison Report Metrics](#comparison-report-metrics) for field

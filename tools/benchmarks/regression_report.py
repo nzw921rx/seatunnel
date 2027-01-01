@@ -23,6 +23,8 @@ import json
 import pathlib
 import statistics
 
+from profile_report import GC_COLUMNS, gc_metric_notes, gc_report_lines
+
 
 PIPELINE_COLUMNS = (
     ("throughput_rows_per_second", "Throughput", "rows/s"),
@@ -338,7 +340,11 @@ def report_lines(report):
     ]
     jmh = [metric for metric in report["metrics"] if metric["kind"] == "jmh"]
     pipeline = [metric for metric in report["metrics"] if metric["kind"] == "pipeline"]
-    for section in (jmh_report_lines(jmh), pipeline_report_lines(report, pipeline)):
+    for section in (
+        jmh_report_lines(jmh),
+        gc_report_lines(report.get("gc_metrics", [])),
+        pipeline_report_lines(report, pipeline),
+    ):
         if section:
             lines.extend([""] + section)
     return lines
@@ -446,6 +452,65 @@ def jmh_comparison_lines(baselines, candidates):
                 target_unit,
             )
         )
+    return lines
+
+
+def gc_metric_index(reports):
+    indexed = {}
+    for report in reports:
+        for result in report.get("gc_metrics", []):
+            key = result["benchmark"], canonical_params(result["params"])
+            indexed.setdefault(key, []).append(result)
+    return indexed
+
+
+def gc_comparison_cell(baselines, candidates, field, unit):
+    def value(result):
+        metric = result["metrics"].get(field)
+        return metric["value"] if metric and metric["unit"] == unit else None
+
+    baseline = median_statistic(baselines, value)
+    candidate = median_statistic(candidates, value)
+    if baseline is None and candidate is None:
+        return "n/a"
+    return "{} → {} ({})".format(
+        format_number(baseline),
+        format_number(candidate),
+        format_percent(relative_change(baseline, candidate)),
+    )
+
+
+def gc_comparison_lines(baselines, candidates):
+    baseline_index = gc_metric_index(baselines)
+    candidate_index = gc_metric_index(candidates)
+    keys = sorted(set(baseline_index) | set(candidate_index))
+    if not keys:
+        return []
+    keys.sort(key=lambda key: jmh_sort_key((candidate_index.get(key) or baseline_index[key])[0]))
+    lines = [
+        "### GC and allocation comparison",
+        "",
+        "Each cell shows the median of available runs as `baseline → candidate (change)`. "
+        "Positive percentages mean an increase. Missing metrics and percentage changes "
+        "from a zero baseline are shown as `n/a`.",
+        "",
+        "| Benchmark | Parameters | Alloc/op (B/op) | Alloc rate (MB/sec) | GC count | GC time (ms) |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for key in keys:
+        before = baseline_index.get(key, [])
+        after = candidate_index.get(key, [])
+        result = (after or before)[0]
+        cells = [
+            gc_comparison_cell(before, after, field, unit)
+            for field, _, unit in GC_COLUMNS
+        ]
+        lines.append(
+            "| `{}` | `{}` | {} |".format(
+                short_benchmark_name(result), compact_params(result["params"]), " | ".join(cells)
+            )
+        )
+    lines.extend([""] + gc_metric_notes())
     return lines
 
 
@@ -583,8 +648,22 @@ def comparison_lines(baselines, candidates):
         "",
         "> Baseline and candidate ran alternately on the same worker.",
     ]
+    profiled = [bool(report.get("gc_metrics")) for report in baselines + candidates]
+    if any(profiled):
+        lines.append("")
+        if all(profiled):
+            lines.append(
+                "> JMH GC profiler enabled for both revisions. Confirm timing changes "
+                "with profiling off."
+            )
+        else:
+            lines.append(
+                "> Only some runs include GC metrics. Avoid comparing profiled scores "
+                "with unprofiled scores."
+            )
     for section in (
         jmh_comparison_lines(baselines, candidates),
+        gc_comparison_lines(baselines, candidates),
         pipeline_comparison_lines(baselines, candidates),
     ):
         if section:
